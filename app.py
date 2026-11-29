@@ -1,9 +1,11 @@
 import base64
 import hashlib
+import hmac
 import io
 import json
 import os
 import re
+import secrets
 import unicodedata
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
@@ -21,6 +23,14 @@ try:
 except Exception:
     genai = None
     types = None
+
+try:
+    import firebase_admin
+    from firebase_admin import credentials, firestore
+except Exception:
+    firebase_admin = None
+    credentials = None
+    firestore = None
 
 st.set_page_config(
     page_title="FinanzaPro — Control Financiero con Capu 🐱",
@@ -48,10 +58,6 @@ def normalizar_texto(texto: str) -> str:
     limpio = unicodedata.normalize("NFD", str(texto).lower().strip())
     limpio = "".join(c for c in limpio if unicodedata.category(c) != "Mn")
     return " ".join(limpio.split())
-
-
-def hash_password(password: str) -> str:
-    return hashlib.sha256(password.encode("utf-8")).hexdigest()
 
 
 def nombre_hoja_excel(nombre: str, usados: set) -> str:
@@ -100,6 +106,187 @@ def obtener_api_key_gemini() -> str:
         except Exception:
             pass
     return api_key
+
+
+# ---------------------------------------------------------
+# SEGURIDAD DE CONTRASEÑAS Y CONEXIÓN A CLOUD FIRESTORE
+# ---------------------------------------------------------
+def hash_password_seguro(password: str, salt_hex: str | None = None) -> str:
+    if not salt_hex:
+        salt_hex = secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac(
+        "sha256",
+        password.encode("utf-8"),
+        bytes.fromhex(salt_hex),
+        120_000,
+    )
+    return f"{salt_hex}${dk.hex()}"
+
+
+def verificar_password_seguro(password: str, guardado: str) -> bool:
+    if not guardado:
+        return False
+    if "$" in guardado:
+        salt_hex, hash_hex = guardado.split("$", 1)
+        calculado = hash_password_seguro(password, salt_hex).split("$", 1)[1]
+        return hmac.compare_digest(calculado, hash_hex)
+    legacy_sha256 = hashlib.sha256(password.encode("utf-8")).hexdigest()
+    return hmac.compare_digest(legacy_sha256, guardado) or hmac.compare_digest(password, guardado)
+
+
+@st.cache_resource
+def obtener_db_firestore():
+    if not firebase_admin or not credentials or not firestore:
+        return None
+    try:
+        if firebase_admin._apps:
+            return firestore.client()
+
+        cred_dict = None
+        if "FIREBASE_SERVICE_ACCOUNT" in st.secrets:
+            raw_sec = st.secrets["FIREBASE_SERVICE_ACCOUNT"]
+            cred_dict = json.loads(raw_sec) if isinstance(raw_sec, str) else dict(raw_sec)
+        elif os.environ.get("FIREBASE_SERVICE_ACCOUNT_JSON"):
+            cred_dict = json.loads(os.environ["FIREBASE_SERVICE_ACCOUNT_JSON"])
+
+        if cred_dict and "private_key" in cred_dict:
+            cred_dict["private_key"] = cred_dict["private_key"].replace("\\n", "\n")
+
+        if cred_dict:
+            cred = credentials.Certificate(cred_dict)
+            firebase_admin.initialize_app(cred)
+            return firestore.client()
+    except Exception as exc:
+        st.warning(f"No se pudo conectar a Firestore ({exc}). Se usará respaldo local.")
+    return None
+
+
+def doc_id_usuario(correo: str) -> str:
+    return hashlib.sha256(correo.lower().strip().encode("utf-8")).hexdigest()
+
+
+def cargar_usuarios() -> dict:
+    db = obtener_db_firestore()
+    if db is not None:
+        try:
+            usuarios = {}
+            for doc in db.collection("usuarios_auth").stream():
+                data = doc.to_dict() or {}
+                correo = str(data.get("correo", "")).lower().strip()
+                if correo:
+                    usuarios[correo] = data
+            return usuarios
+        except Exception:
+            pass
+
+    if os.path.exists(ARCH_USUARIOS):
+        try:
+            with open(ARCH_USUARIOS, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {}
+
+
+def registrar_usuario_db(correo: str, nombre: str, password_plano: str):
+    correo_limpio = correo.lower().strip()
+    registro = {
+        "correo": correo_limpio,
+        "nombre": nombre.strip(),
+        "password_hash": hash_password_seguro(password_plano),
+        "creado": ahora_local_str(),
+    }
+    db = obtener_db_firestore()
+    if db is not None:
+        db.collection("usuarios_auth").document(doc_id_usuario(correo_limpio)).set(registro, merge=True)
+        return
+
+    usuarios = cargar_usuarios()
+    usuarios[correo_limpio] = registro
+    with open(ARCH_USUARIOS, "w", encoding="utf-8") as f:
+        json.dump(usuarios, f, ensure_ascii=False, indent=4)
+
+
+def archivo_usuario_local(correo: str) -> str:
+    limpio = "".join(c for c in correo.lower().strip() if c.isalnum() or c in ("@", ".", "_"))
+    limpio = limpio.replace("@", "_at_").replace(".", "_")
+    return f"datos_user_{limpio}.json"
+
+
+def cargar_datos_usuario(correo: str, nombre_defecto: str = "Usuario") -> dict:
+    base = {
+        "usuario": nombre_defecto,
+        "ingreso_base": 300.0,
+        "porcentaje_gasto": 80.0,
+        "extras_al_ahorro": True,
+        "tarjetas": tarjetas_por_defecto(),
+        "gastos": [],
+        "ingresos": [],
+    }
+    db = obtener_db_firestore()
+    if db is not None and correo:
+        try:
+            snap = db.collection("perfiles_financieros").document(doc_id_usuario(correo)).get()
+            if snap.exists:
+                data = snap.to_dict() or {}
+                base["usuario"] = str(data.get("usuario", nombre_defecto))
+                base["ingreso_base"] = float(data.get("ingreso_base", 300.0))
+                base["porcentaje_gasto"] = float(data.get("porcentaje_gasto", 80.0))
+                base["extras_al_ahorro"] = bool(data.get("extras_al_ahorro", True))
+                tarjetas_guardadas = data.get("tarjetas")
+                if isinstance(tarjetas_guardadas, list) and len(tarjetas_guardadas) > 0:
+                    base["tarjetas"] = tarjetas_guardadas
+                base["gastos"] = data.get("gastos", [])
+                base["ingresos"] = data.get("ingresos", [])
+                return base
+        except Exception:
+            pass
+
+    ruta = archivo_usuario_local(correo)
+    ruta_leer = ruta if os.path.exists(ruta) else ("finanzas_datos.json" if os.path.exists("finanzas_datos.json") else "")
+    if ruta_leer:
+        try:
+            with open(ruta_leer, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                base["usuario"] = str(data.get("usuario", nombre_defecto))
+                base["ingreso_base"] = float(data.get("ingreso_base", 300.0))
+                base["porcentaje_gasto"] = float(data.get("porcentaje_gasto", 80.0))
+                base["extras_al_ahorro"] = bool(data.get("extras_al_ahorro", True))
+                tarjetas_guardadas = data.get("tarjetas")
+                if isinstance(tarjetas_guardadas, list) and len(tarjetas_guardadas) > 0:
+                    base["tarjetas"] = tarjetas_guardadas
+                base["gastos"] = data.get("gastos", [])
+                base["ingresos"] = data.get("ingresos", [])
+        except Exception:
+            pass
+    return base
+
+
+def guardar_datos():
+    correo = st.session_state.get("usuario_correo", "")
+    if not correo:
+        return
+    payload = {
+        "correo": correo.lower().strip(),
+        "usuario": st.session_state["usuario"],
+        "ingreso_base": st.session_state["ingreso_base"],
+        "porcentaje_gasto": st.session_state["porcentaje_gasto"],
+        "extras_al_ahorro": st.session_state["extras_al_ahorro"],
+        "tarjetas": st.session_state["tarjetas"],
+        "gastos": st.session_state["gastos"],
+        "ingresos": st.session_state["ingresos"],
+        "actualizado": ahora_local_str(),
+    }
+    db = obtener_db_firestore()
+    if db is not None:
+        try:
+            db.collection("perfiles_financieros").document(doc_id_usuario(correo)).set(payload, merge=True)
+            return
+        except Exception as exc:
+            st.warning(f"No se pudo guardar en Firestore ({exc}). Guardando respaldo local.")
+
+    with open(archivo_usuario_local(correo), "w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False, indent=4)
 
 
 # ---------------------------------------------------------
@@ -201,77 +388,6 @@ st.markdown(
 
 
 # ---------------------------------------------------------
-# AUTENTICACIÓN Y BASE DE DATOS POR USUARIO
-# ---------------------------------------------------------
-def cargar_usuarios() -> dict:
-    if os.path.exists(ARCH_USUARIOS):
-        try:
-            with open(ARCH_USUARIOS, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception:
-            pass
-    return {}
-
-
-def guardar_usuarios(usuarios: dict):
-    with open(ARCH_USUARIOS, "w", encoding="utf-8") as f:
-        json.dump(usuarios, f, ensure_ascii=False, indent=4)
-
-
-def archivo_usuario(correo: str) -> str:
-    limpio = "".join(c for c in correo.lower().strip() if c.isalnum() or c in ("@", ".", "_"))
-    limpio = limpio.replace("@", "_at_").replace(".", "_")
-    return f"datos_user_{limpio}.json"
-
-
-def cargar_datos_usuario(correo: str, nombre_defecto: str = "Usuario") -> dict:
-    ruta = archivo_usuario(correo)
-    ruta_leer = ruta if os.path.exists(ruta) else ("finanzas_datos.json" if os.path.exists("finanzas_datos.json") else "")
-    base = {
-        "usuario": nombre_defecto,
-        "ingreso_base": 300.0,
-        "porcentaje_gasto": 80.0,
-        "extras_al_ahorro": True,
-        "tarjetas": tarjetas_por_defecto(),
-        "gastos": [],
-        "ingresos": [],
-    }
-    if ruta_leer:
-        try:
-            with open(ruta_leer, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                base["usuario"] = str(data.get("usuario", nombre_defecto))
-                base["ingreso_base"] = float(data.get("ingreso_base", 300.0))
-                base["porcentaje_gasto"] = float(data.get("porcentaje_gasto", 80.0))
-                base["extras_al_ahorro"] = bool(data.get("extras_al_ahorro", True))
-                tarjetas_guardadas = data.get("tarjetas")
-                if isinstance(tarjetas_guardadas, list) and len(tarjetas_guardadas) > 0:
-                    base["tarjetas"] = tarjetas_guardadas
-                base["gastos"] = data.get("gastos", [])
-                base["ingresos"] = data.get("ingresos", [])
-        except Exception:
-            pass
-    return base
-
-
-def guardar_datos():
-    correo = st.session_state.get("usuario_correo", "")
-    if not correo:
-        return
-    payload = {
-        "usuario": st.session_state["usuario"],
-        "ingreso_base": st.session_state["ingreso_base"],
-        "porcentaje_gasto": st.session_state["porcentaje_gasto"],
-        "extras_al_ahorro": st.session_state["extras_al_ahorro"],
-        "tarjetas": st.session_state["tarjetas"],
-        "gastos": st.session_state["gastos"],
-        "ingresos": st.session_state["ingresos"],
-    }
-    with open(archivo_usuario(correo), "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False, indent=4)
-
-
-# ---------------------------------------------------------
 # PANTALLA DE INICIO DE SESIÓN Y REGISTRO
 # ---------------------------------------------------------
 if "autenticado" not in st.session_state:
@@ -294,10 +410,12 @@ if not st.session_state["autenticado"]:
 
         if btn_login:
             user_reg = usuarios_db.get(login_correo)
-            pass_hash = hash_password(login_pass)
-            if user_reg and (
-                user_reg.get("password_hash") == pass_hash or user_reg.get("password") == login_pass
-            ):
+            pass_guardada = (
+                user_reg.get("password_hash")
+                or user_reg.get("password")
+                or ""
+            ) if user_reg else ""
+            if user_reg and verificar_password_seguro(login_pass, pass_guardada):
                 st.session_state["autenticado"] = True
                 st.session_state["usuario_correo"] = login_correo
                 datos_u = cargar_datos_usuario(login_correo, user_reg.get("nombre", "Usuario"))
@@ -329,12 +447,7 @@ if not st.session_state["autenticado"]:
             elif reg_correo in usuarios_db:
                 st.error("Ese correo ya está registrado. Inicia sesión en la pestaña anterior.")
             else:
-                usuarios_db[reg_correo] = {
-                    "nombre": reg_nombre.strip(),
-                    "password_hash": hash_password(reg_pass),
-                    "creado": ahora_local_str(),
-                }
-                guardar_usuarios(usuarios_db)
+                registrar_usuario_db(reg_correo, reg_nombre.strip(), reg_pass)
                 st.session_state["autenticado"] = True
                 st.session_state["usuario_correo"] = reg_correo
                 st.session_state["usuario"] = reg_nombre.strip()
@@ -547,7 +660,6 @@ def responder_consulta_capu(pregunta: str, contexto: dict):
 
 
 def interpretar_dictado_gasto(frase: str, tarjetas_lista: list, meses_lista: list) -> dict:
-    """Extrae concepto, monto, cuotas y medio de pago desde una frase dictada o escrita."""
     texto = (frase or "").strip()
     norm = normalizar_texto(texto)
 
@@ -629,7 +741,6 @@ def interpretar_dictado_gasto(frase: str, tarjetas_lista: list, meses_lista: lis
 
 
 def transcribir_audio_con_gemini(audio_bytes: bytes, mime_type: str = "audio/wav") -> str:
-    """Transcribe un audio grabado con st.audio_input usando Gemini si está disponible."""
     api_key = obtener_api_key_gemini()
     if not genai or not types or not api_key or not audio_bytes:
         return ""
@@ -648,7 +759,6 @@ def transcribir_audio_con_gemini(audio_bytes: bytes, mime_type: str = "audio/wav
 
 
 def componente_voz_capu_gasto():
-    """Captura voz via Web Speech API y la envía por query param para sincronizar con Streamlit."""
     html_voz = """
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0 8px 0;">
       <button type="button" id="btn-voz-gasto"
@@ -693,7 +803,6 @@ def componente_voz_capu_gasto():
 
 
 def calcular_avisos_y_cuotas_finales(gastos_lista: list, tarjetas_lista: list, meses_lista: list, hoy: date):
-    """Devuelve avisos de corte/pago (<= 5 días) y resumen de cuota final."""
     avisos_5_dias = []
     for t in tarjetas_lista:
         nombre_t = t.get("nombre", "Tarjeta")
@@ -917,17 +1026,18 @@ for k, v in {
     if k not in st.session_state:
         st.session_state[k] = v
 
-# Captura texto dictado por voz vía query param si el navegador lo envió
 if "voz_capu" in st.query_params:
     texto_q = str(st.query_params.get("voz_capu", "")).strip()
     del st.query_params["voz_capu"]
     if texto_q:
         st.session_state["voz_frase_input"] = texto_q
         st.session_state["borrador_voz"] = interpretar_dictado_gasto(
-            texto_q, st.session_state["tarjetas"], [
+            texto_q,
+            st.session_state["tarjetas"],
+            [
                 "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
                 "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
-            ]
+            ],
         )
         b_tmp = st.session_state["borrador_voz"]
         st.session_state["g_concepto"] = b_tmp["concepto"]
