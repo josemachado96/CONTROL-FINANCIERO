@@ -6,6 +6,7 @@ import os
 import re
 import unicodedata
 from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 from jinja2 import Template
 import pandas as pd
@@ -28,8 +29,17 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
+ZONA_LOCAL = ZoneInfo("America/Guayaquil")
 ARCH_USUARIOS = "usuarios_db.json"
 MODELO_GEMINI = "gemini-2.5-flash-lite"
+
+
+def hoy_local() -> date:
+    return datetime.now(ZONA_LOCAL).date()
+
+
+def ahora_local_str() -> str:
+    return datetime.now(ZONA_LOCAL).strftime("%Y-%m-%d %H:%M")
 
 
 def normalizar_texto(texto: str) -> str:
@@ -57,6 +67,13 @@ def nombre_hoja_excel(nombre: str, usados: set) -> str:
     return candidato
 
 
+def sumar_meses(anio: int, mes: int, delta_meses: int) -> tuple[int, int]:
+    total_m = (anio * 12 + (mes - 1)) + delta_meses
+    nuevo_anio = total_m // 12
+    nuevo_mes = (total_m % 12) + 1
+    return nuevo_anio, nuevo_mes
+
+
 def tarjetas_por_defecto():
     return [
         {
@@ -75,7 +92,7 @@ def tarjetas_por_defecto():
 
 
 # ---------------------------------------------------------
-# PWA PARA INSTALAR EN ANDROID / IPHONE COMO APP
+# PWA PARA INSTALAR COMO APP EN ANDROID / IPHONE
 # ---------------------------------------------------------
 def inyectar_pwa_movil():
     icono_b64 = ""
@@ -150,13 +167,12 @@ def inyectar_pwa_movil():
 
 inyectar_pwa_movil()
 
-# Ajustes CSS globales para pantallas móviles en widgets nativos de Streamlit
 st.markdown(
     """
     <style>
     @media (max-width: 768px) {
         .block-container {
-            padding-top: 1.2rem !important;
+            padding-top: 1.1rem !important;
             padding-left: 0.75rem !important;
             padding-right: 0.75rem !important;
         }
@@ -174,7 +190,7 @@ st.markdown(
 
 
 # ---------------------------------------------------------
-# AUTENTICACIÓN Y BASE DE DATOS POR USUARIO (JSON)
+# AUTENTICACIÓN Y BASE DE DATOS POR USUARIO
 # ---------------------------------------------------------
 def cargar_usuarios() -> dict:
     if os.path.exists(ARCH_USUARIOS):
@@ -199,7 +215,6 @@ def archivo_usuario(correo: str) -> str:
 
 def cargar_datos_usuario(correo: str, nombre_defecto: str = "Usuario") -> dict:
     ruta = archivo_usuario(correo)
-    # Si es la primera vez y existe finanzas_datos.json antiguo, lo migra al usuario
     ruta_leer = ruta if os.path.exists(ruta) else ("finanzas_datos.json" if os.path.exists("finanzas_datos.json") else "")
     base = {
         "usuario": nombre_defecto,
@@ -246,7 +261,7 @@ def guardar_datos():
 
 
 # ---------------------------------------------------------
-# PANTALLA DE INICIO DE SESIÓN Y REGISTRO (MÓVIL + PC)
+# PANTALLA DE INICIO DE SESIÓN Y REGISTRO
 # ---------------------------------------------------------
 if "autenticado" not in st.session_state:
     st.session_state["autenticado"] = False
@@ -306,7 +321,7 @@ if not st.session_state["autenticado"]:
                 usuarios_db[reg_correo] = {
                     "nombre": reg_nombre.strip(),
                     "password_hash": hash_password(reg_pass),
-                    "creado": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                    "creado": ahora_local_str(),
                 }
                 guardar_usuarios(usuarios_db)
                 st.session_state["autenticado"] = True
@@ -323,12 +338,12 @@ if not st.session_state["autenticado"]:
                 st.success("¡Cuenta creada! Cargando tu panel...")
                 st.rerun()
 
-    st.info("💡 **Para usarla como App en Android:** Abre este enlace en Chrome -> menú **⋮** -> **Agregar a pantalla de inicio**.")
+    st.info("💡 **Instalar como App:** Abre en Chrome (Android) o Safari (iPhone) y elige **Agregar a pantalla de inicio**.")
     st.stop()
 
 
 # ---------------------------------------------------------
-# GESTOS, IMÁGENES/GIFS Y BURBUJA DE CAPU (ADAPTADA A MÓVIL)
+# GESTOS, IMÁGENES/GIFS, VOZ Y BURBUJA DE CAPU
 # ---------------------------------------------------------
 RUTAS_GESTOS_CAPU = {
     "caminando": [
@@ -385,7 +400,7 @@ def resolver_gesto_capu(
     p = normalizar_texto(pregunta)
     if p:
         palabras_molesto = ["pasado", "excedi", "deuda", "error", "mal", "caro", "problema", "alerta"]
-        palabras_curioso = ["cuanto", "como", "que pasa", "iva", "solca", "cuota", "ahorrar", "alcanza", "puedo", "tarjeta"]
+        palabras_curioso = ["cuanto", "como", "que pasa", "iva", "solca", "cuota", "ahorrar", "alcanza", "puedo", "tarjeta", "corte"]
         if any(w in p for w in palabras_molesto):
             return "molesto"
         if any(w in p for w in palabras_curioso):
@@ -525,6 +540,190 @@ def responder_consulta_capu(pregunta: str, contexto: dict):
             contexto["alerta_tarjeta"],
         )
         return texto_fb, gesto_fb
+
+
+def interpretar_dictado_gasto(frase: str, tarjetas_lista: list, meses_lista: list) -> dict:
+    """Extrae concepto, monto, cuotas y medio de pago desde una frase dictada por voz."""
+    texto = (frase or "").strip()
+    norm = normalizar_texto(texto)
+
+    # Monto: busca números con o sin decimales
+    montos = re.findall(r"\d+(?:[.,]\d{1,2})?", texto.replace("$", ""))
+    monto_val = 0.0
+    if montos:
+        try:
+            monto_val = float(montos[0].replace(",", "."))
+        except Exception:
+            monto_val = 0.0
+
+    # Cuotas: ej. "a 3 meses", "3 cuotas", "diferido 6"
+    cuotas_val = 1
+    m_cuotas = re.search(r"(?:a\s+|en\s+|de\s+)?(\d{1,3})\s*(?:meses|cuotas|plazos)", norm)
+    if m_cuotas:
+        cuotas_val = max(1, min(120, int(m_cuotas.group(1))))
+
+    # Medio de pago / tarjeta
+    medio_elegido = "💵 Efectivo / Transferencia"
+    for t in tarjetas_lista:
+        if normalizar_texto(t.get("nombre", "")) and normalizar_texto(t["nombre"]) in norm:
+            medio_elegido = f"💳 {t['nombre']} (Corte día {t['dia_corte']})"
+            break
+    if medio_elegido == "💵 Efectivo / Transferencia" and ("recurrente" in norm or "netflix" in norm or "suscripcion" in norm):
+        medio_elegido = "🔄 Pago Recurrente Mensual"
+
+    # Concepto aproximado
+    concepto_limpio = re.sub(
+        r"\b(capu|capuchino|hoy|hice|una|compra|gaste|pague|en|por|de|a|meses|cuotas|diferido|con|la|tarjeta|dolares|usd)\b",
+        " ",
+        norm,
+    )
+    concepto_limpio = re.sub(r"\d+(?:[.,]\d{1,2})?", " ", concepto_limpio)
+    concepto_limpio = " ".join(concepto_limpio.split()).title() or "Compra por voz"
+
+    # Si hay Gemini configurado, intentamos afinar con JSON estructurado
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        try:
+            if "GEMINI_API_KEY" in st.secrets:
+                api_key = str(st.secrets["GEMINI_API_KEY"]).strip()
+        except Exception:
+            pass
+
+    if genai and types and api_key and texto:
+        nombres_t = [t.get("nombre", "") for t in tarjetas_lista]
+        prompt = (
+            f"Texto dictado por voz: '{texto}'\n"
+            f"Tarjetas disponibles: {nombres_t}\n"
+            f"Meses válidos: {meses_lista}\n"
+            "Extrae y devuelve ÚNICAMENTE JSON: "
+            '{"concepto": "texto", "monto": 0.0, "cuotas": 1, "es_recurrente": false, "tarjeta_o_medio": "nombre tarjeta o Efectivo"}'
+        )
+        try:
+            client = genai.Client(api_key=api_key)
+            resp = client.models.generate_content(
+                model=MODELO_GEMINI,
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    temperature=0.1,
+                    response_mime_type="application/json",
+                ),
+            )
+            parsed = json.loads((resp.text or "{}").strip())
+            if parsed.get("concepto"):
+                concepto_limpio = str(parsed["concepto"]).strip()
+            if parsed.get("monto") is not None:
+                monto_val = max(0.0, float(parsed["monto"]))
+            if parsed.get("cuotas") is not None:
+                cuotas_val = max(1, min(120, int(parsed["cuotas"])))
+            t_sug = normalizar_texto(parsed.get("tarjeta_o_medio", ""))
+            for t in tarjetas_lista:
+                if normalizar_texto(t.get("nombre", "")) in t_sug or t_sug in normalizar_texto(t.get("nombre", "")):
+                    medio_elegido = f"💳 {t['nombre']} (Corte día {t['dia_corte']})"
+                    break
+            if bool(parsed.get("es_recurrente", False)):
+                medio_elegido = "🔄 Pago Recurrente Mensual"
+        except Exception:
+            pass
+
+    return {
+        "texto_original": texto,
+        "concepto": concepto_limpio,
+        "monto": round(monto_val, 2),
+        "cuotas": cuotas_val,
+        "medio_pago": medio_elegido,
+    }
+
+
+def componente_voz_capu_gasto():
+    """Captura dictado por voz en el navegador y lo pasa al input de dictado de Streamlit."""
+    html_voz = """
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0 8px 0;">
+      <button type="button" id="btn-voz-gasto"
+        style="padding:9px 14px;border-radius:10px;border:1px solid #0f172a;background:#0d1c32;color:#ffffff;font-weight:600;font-size:13px;cursor:pointer;">
+        🎙️ Dictar compra a Capu
+      </button>
+      <span id="estado-voz-gasto" style="font-size:12px;color:#475569;"></span>
+    </div>
+    <script>
+      const btn = document.getElementById("btn-voz-gasto");
+      const estado = document.getElementById("estado-voz-gasto");
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+      if (!SR) {
+        estado.textContent = "Dictado por voz no disponible aquí; escribe la frase en el campo de abajo.";
+        btn.disabled = true;
+      } else {
+        btn.onclick = () => {
+          const rec = new SR();
+          rec.lang = "es-EC";
+          rec.interimResults = false;
+          rec.maxAlternatives = 1;
+          estado.textContent = "Escuchando... di qué compraste, cuánto costó y con qué tarjeta.";
+          rec.start();
+
+          rec.onresult = (event) => {
+            const dicho = event.results[0][0].transcript;
+            estado.textContent = 'Escuché: "' + dicho + '"';
+            const inputs = window.parent.document.querySelectorAll('input[type="text"]');
+            for (const inp of inputs) {
+              if (inp.placeholder && inp.placeholder.toLowerCase().includes("dicta o escribe aqui")) {
+                const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+                setter.call(inp, dicho);
+                inp.dispatchEvent(new Event("input", { bubbles: true }));
+                break;
+              }
+            }
+          };
+
+          rec.onerror = (e) => {
+            estado.textContent = "Aviso micrófono: " + e.error + ". Puedes escribir la frase manualmente.";
+          };
+        };
+      }
+    </script>
+    """
+    components.html(html_voz, height=52)
+
+
+def calcular_avisos_y_cuotas_finales(gastos_lista: list, tarjetas_lista: list, meses_lista: list, hoy: date):
+    """Devuelve avisos de corte/pago (<= 5 días) y resumen de cuota final."""
+    avisos_5_dias = []
+    for t in tarjetas_lista:
+        nombre_t = t.get("nombre", "Tarjeta")
+        dia_corte = int(t.get("dia_corte", 19))
+        dia_pago = int(t.get("dia_pago", 10))
+        dif_corte = (dia_corte - hoy.day + 31) % 31
+        dif_pago = (dia_pago - hoy.day + 31) % 31
+
+        if 0 <= dif_corte <= 5:
+            etq = "hoy" if dif_corte == 0 else f"en {dif_corte} día(s)"
+            avisos_5_dias.append(f"Corte de **{nombre_t}** {etq} (día {dia_corte}).")
+        if 0 <= dif_pago <= 5:
+            etq = "hoy" if dif_pago == 0 else f"en {dif_pago} día(s)"
+            avisos_5_dias.append(f"Límite de pago de **{nombre_t}** {etq} (día {dia_pago}).")
+
+    resumen_cuotas = []
+    for g in gastos_lista:
+        ctot = int(g.get("Cuotas Totales", 1))
+        cact = int(g.get("Cuota Actual", 1))
+        if ctot > 1:
+            restantes = max(0, ctot - cact)
+            fecha_str = g.get("fecha_inicio") or ""
+            fin_txt = ""
+            if fecha_str:
+                try:
+                    f_ini = datetime.strptime(fecha_str, "%Y-%m-%d").date()
+                    # Mes en que ocurre la cuota final relativa a cuota_inicial en fecha_inicio
+                    delta_fin = (ctot - cact) + ((hoy.year - f_ini.year) * 12 + (hoy.month - f_ini.month))
+                    an_fin, ms_fin = sumar_meses(hoy.year, hoy.month, max(0, delta_fin))
+                    fin_txt = f" — cuota final aprox. en {meses_lista[ms_fin - 1]} {an_fin}"
+                except Exception:
+                    fin_txt = ""
+            resumen_cuotas.append(
+                f"**{g.get('Concepto', 'Gasto')}**: cuota {cact}/{ctot} ({restantes} restante(s)){fin_txt}."
+            )
+
+    return avisos_5_dias, resumen_cuotas
 
 
 def mostrar_capu_burbuja(mensaje: str, gesto: str = "caminando"):
@@ -688,33 +887,52 @@ def mostrar_capu_burbuja(mensaje: str, gesto: str = "caminando"):
     components.html(html_capu, height=alto_burbuja)
 
 
-if "consulta_capu" not in st.session_state:
-    st.session_state["consulta_capu"] = ""
-if "respuesta_capu" not in st.session_state:
-    st.session_state["respuesta_capu"] = ""
-if "gesto_gemini" not in st.session_state:
-    st.session_state["gesto_gemini"] = ""
+# ---------------------------------------------------------
+# ESTADO INICIAL DE SESIÓN
+# ---------------------------------------------------------
+if "datos_cargados" not in st.session_state:
+    datos_ini = cargar_datos_usuario(st.session_state["usuario_correo"])
+    st.session_state["usuario"] = datos_ini["usuario"]
+    st.session_state["ingreso_base"] = datos_ini["ingreso_base"]
+    st.session_state["porcentaje_gasto"] = datos_ini["porcentaje_gasto"]
+    st.session_state["extras_al_ahorro"] = datos_ini["extras_al_ahorro"]
+    st.session_state["tarjetas"] = datos_ini["tarjetas"]
+    st.session_state["gastos"] = datos_ini["gastos"]
+    st.session_state["ingresos"] = datos_ini["ingresos"]
+    st.session_state["datos_cargados"] = True
+
+for k, v in {
+    "consulta_capu": "",
+    "respuesta_capu": "",
+    "gesto_gemini": "",
+    "borrador_voz": None,
+}.items():
+    if k not in st.session_state:
+        st.session_state[k] = v
 
 
 # ---------------------------------------------------------
-# SELECTOR RÁPIDO DE PERÍODO VISIBLE EN MÓVIL + BARRA LATERAL
+# SELECTOR RÁPIDO DE PERÍODO + BARRA LATERAL
 # ---------------------------------------------------------
+fecha_hoy = hoy_local()
 meses = [
     "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
     "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
 ]
+anios_disp = list(range(2026, 2036))
+idx_anio_def = anios_disp.index(fecha_hoy.year) if fecha_hoy.year in anios_disp else 0
 
 top_c1, top_c2, top_c3 = st.columns([2, 1.3, 1.2])
 with top_c1:
     mes_idx = st.selectbox(
         "📅 Mes:",
         list(range(12)),
-        index=datetime.now().month - 1,
+        index=fecha_hoy.month - 1,
         format_func=lambda i: meses[i],
         key="mes_principal_movil",
     )
 with top_c2:
-    anio_sel = st.selectbox("📆 Año:", list(range(2026, 2036)), index=0, key="anio_principal_movil")
+    anio_sel = st.selectbox("📆 Año:", anios_disp, index=idx_anio_def, key="anio_principal_movil")
 with top_c3:
     st.write("")
     if st.button("🚪 Salir", use_container_width=True):
@@ -725,9 +943,9 @@ with top_c3:
 mes_numero = mes_idx + 1
 mes_nombre = meses[mes_idx]
 
-# Barra lateral: Reglas y Respaldo
 st.sidebar.title(f"👤 {st.session_state['usuario']}")
 st.sidebar.caption(st.session_state["usuario_correo"])
+st.sidebar.caption(f"Zona horaria: America/Guayaquil ({fecha_hoy.isoformat()})")
 st.sidebar.markdown("---")
 
 usuario_in = st.sidebar.text_input("Nombre visible:", value=st.session_state["usuario"])
@@ -812,7 +1030,7 @@ if archivo_subido is not None:
 
 
 # ---------------------------------------------------------
-# CÁLCULOS Y PROYECCIÓN DE CUOTAS DEL PERÍODO SELECCIONADO
+# CÁLCULOS, PROYECCIÓN DE CUOTAS (1/3 -> 2/3 -> 3/3) Y RECURRENTES
 # ---------------------------------------------------------
 gastos_proyectados = []
 total_gastos_mes = 0.0
@@ -941,6 +1159,10 @@ for t in st.session_state["tarjetas"]:
         }
     )
 
+avisos_5d, cuotas_finales_info = calcular_avisos_y_cuotas_finales(
+    gastos_proyectados, st.session_state["tarjetas"], meses, fecha_hoy
+)
+
 contexto_mes = {
     "usuario": st.session_state["usuario"],
     "mes_nombre": mes_nombre,
@@ -962,8 +1184,11 @@ contexto_mes = {
 
 
 # ---------------------------------------------------------
-# 1. ASISTENTE CAPU ANIMADO + CONSULTA CON GEMINI
+# 1. ASISTENTE CAPU + AVISOS DE 5 DÍAS + CUOTA FINAL + GEMINI
 # ---------------------------------------------------------
+if avisos_5d:
+    st.warning("🔔 **Capu te avisa (próximos 5 días):** " + " | ".join(avisos_5d))
+
 if st.session_state["respuesta_capu"]:
     mensaje_burbuja = st.session_state["respuesta_capu"]
 elif alerta_tarjeta:
@@ -997,13 +1222,18 @@ gesto_activo = resolver_gesto_capu(
 )
 mostrar_capu_burbuja(mensaje_burbuja, gesto_activo)
 
+if cuotas_finales_info:
+    with st.expander("📌 Progreso y cuota final de tus compras diferidas / recurrentes"):
+        for item_c in cuotas_finales_info:
+            st.markdown(f"- {item_c}")
+
 with st.form("form_pregunta_capu", clear_on_submit=False):
     col_p1, col_p2, col_p3 = st.columns([4, 1, 1])
     with col_p1:
         pregunta_in = st.text_input(
             "Pregúntale a Capu:",
             value=st.session_state["consulta_capu"],
-            placeholder="Ej. ¿Cómo van mis tarjetas? ¿Cuánto ahorro este mes?",
+            placeholder="Ej. ¿Cómo van mis tarjetas? ¿Cuándo termina mi cuota?",
             label_visibility="collapsed",
         )
     with col_p2:
@@ -1057,7 +1287,6 @@ if os.path.exists("index.html"):
 else:
     st.error("No se encontró `index.html` en la raíz del proyecto.")
 
-# Barra rápida de metas adicionales
 k1, k2, k3, k4 = st.columns(4)
 with k1:
     st.metric("Disponible Cupo Gasto", f"${disponible_mes:,.2f}", f"Quincenal: ${limite_gasto_quincenal:,.2f}")
@@ -1072,27 +1301,50 @@ st.markdown("---")
 
 
 # ---------------------------------------------------------
-# 3. GESTIÓN DE TARJETAS, GASTOS E INGRESOS
+# 3. GESTIÓN DE TARJETAS, GASTOS (CON VOZ) E INGRESOS
 # ---------------------------------------------------------
 tab_gasto, tab_ingreso, tab_tarjetas = st.tabs(
-    ["🛍️ Registrar Gasto", "💵 Registrar Ingreso / Extra", "💳 Configurar Tarjetas"]
+    ["🛍️ Registrar Gasto (Voz / Manual)", "💵 Registrar Ingreso / Extra", "💳 Configurar Tarjetas"]
 )
 
 with tab_gasto:
+    st.markdown("**🎙️ Comando de voz de Capu para rellenar campos**")
+    componente_voz_capu_gasto()
+    frase_voz = st.text_input(
+        "Frase dictada o escrita para que Capu complete los campos:",
+        placeholder="Dicta o escribe aqui: ej. hoy hice una compra de 45 dolares en Supermaxi a 3 meses con Pacificard",
+        key="voz_frase_input",
+    )
+    if st.button("✨ Interpretar con Capu y rellenar campos", key="btn_interpretar_voz"):
+        if frase_voz.strip():
+            st.session_state["borrador_voz"] = interpretar_dictado_gasto(
+                frase_voz, st.session_state["tarjetas"], meses
+            )
+            st.rerun()
+
+    borrador = st.session_state.get("borrador_voz")
+    if borrador:
+        st.info(
+            f"Capu interpretó: **{borrador['concepto']}** | **${borrador['monto']:.2f}** | "
+            f"**{borrador['cuotas']} cuota(s)** | **{borrador['medio_pago']}**. Revisa y confirma abajo:"
+        )
+
+    concepto_def = borrador["concepto"] if borrador else ""
     concepto = st.text_input(
         "Concepto / Establecimiento:",
+        value=concepto_def,
         placeholder="Ej. GanaVacaciones, Supermaxi, Gasolina, Netflix",
         key="g_concepto",
     )
 
-    sug_cuota_tot = 1
+    sug_cuota_tot = borrador["cuotas"] if borrador else 1
     sug_cuota_act = 1
-    sug_monto = 0.0
-    sug_medio = None
+    sug_monto = borrador["monto"] if borrador else 0.0
+    sug_medio = borrador["medio_pago"] if borrador else None
     encontrado = False
     norm_c = normalizar_texto(concepto)
 
-    if norm_c and st.session_state["gastos"]:
+    if not borrador and norm_c and st.session_state["gastos"]:
         for prev in reversed(st.session_state["gastos"]):
             if normalizar_texto(prev.get("Concepto", "")) == norm_c:
                 encontrado = True
@@ -1119,7 +1371,7 @@ with tab_gasto:
         monto_base = st.number_input(
             "Monto ($):",
             min_value=0.0,
-            value=sug_monto if encontrado else 0.0,
+            value=float(sug_monto) if (borrador or encontrado) else 0.0,
             step=0.01,
             key="g_monto",
         )
@@ -1148,18 +1400,18 @@ with tab_gasto:
                 "Número total de cuotas:",
                 min_value=1,
                 max_value=120,
-                value=sug_cuota_tot if encontrado else (40 if es_recurrente else 1),
+                value=int(sug_cuota_tot) if (borrador or encontrado) else (40 if es_recurrente else 1),
                 key="g_ctot",
             )
             cuota_actual = st.number_input(
                 "Cuota actual:",
                 min_value=1,
                 max_value=int(cuotas_totales),
-                value=min(sug_cuota_act, int(cuotas_totales)) if encontrado else 1,
+                value=min(int(sug_cuota_act), int(cuotas_totales)) if (borrador or encontrado) else 1,
                 key="g_cact",
             )
         proyectar_meses = st.checkbox(
-            "Proyectar cuotas automáticamente en meses siguientes",
+            "Proyectar cuotas automáticamente en meses siguientes (1/3 -> 2/3 -> 3/3)",
             value=True,
             key="g_proy",
         )
@@ -1207,7 +1459,7 @@ with tab_gasto:
             )
 
             nuevo_gasto = {
-                "id": int(datetime.now().timestamp() * 1000),
+                "id": int(datetime.now(ZONA_LOCAL).timestamp() * 1000),
                 "Mes": mes_nombre,
                 "Año": int(anio_sel),
                 "fecha_inicio": date(int(anio_sel), mes_numero, 1).strftime("%Y-%m-%d") if proyectar_meses else "",
@@ -1223,6 +1475,7 @@ with tab_gasto:
                 "Cuota a Pagar": round(float(cuota_a_pagar), 2),
             }
             st.session_state["gastos"].append(nuevo_gasto)
+            st.session_state["borrador_voz"] = None
             st.session_state["respuesta_capu"] = ""
             st.session_state["gesto_gemini"] = ""
             guardar_datos()
@@ -1237,14 +1490,14 @@ with tab_ingreso:
     with ci3:
         tipo_ing = st.selectbox("Tipo:", ["Trabajo Extra / Freelance", "Ingreso Base / Sueldo"], key="i_tipo")
 
-    fecha_ing = st.date_input("Fecha:", value=date.today(), key="i_fecha")
+    fecha_ing = st.date_input("Fecha:", value=fecha_hoy, key="i_fecha")
 
     if st.button("💾 Guardar Ingreso", type="primary", key="btn_ingreso", use_container_width=True):
         if not fuente.strip() or monto_ing <= 0:
             st.error("Ingresa una fuente y un monto mayor a $0.00.")
         else:
             nuevo_ing = {
-                "id": int(datetime.now().timestamp() * 1000),
+                "id": int(datetime.now(ZONA_LOCAL).timestamp() * 1000),
                 "Mes": mes_nombre,
                 "Año": int(anio_sel),
                 "Fuente": fuente.strip(),
