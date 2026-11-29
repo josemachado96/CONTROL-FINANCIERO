@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import io
 import json
 import os
@@ -24,9 +25,10 @@ st.set_page_config(
     page_title="FinanzaPro — Control Financiero con Capu 🐱",
     page_icon="🐱",
     layout="wide",
+    initial_sidebar_state="collapsed",
 )
 
-ARCHIVO_DATOS = "finanzas_datos.json"
+ARCH_USUARIOS = "usuarios_db.json"
 MODELO_GEMINI = "gemini-2.5-flash-lite"
 
 
@@ -36,6 +38,10 @@ def normalizar_texto(texto: str) -> str:
     limpio = unicodedata.normalize("NFD", str(texto).lower().strip())
     limpio = "".join(c for c in limpio if unicodedata.category(c) != "Mn")
     return " ".join(limpio.split())
+
+
+def hash_password(password: str) -> str:
+    return hashlib.sha256(password.encode("utf-8")).hexdigest()
 
 
 def nombre_hoja_excel(nombre: str, usados: set) -> str:
@@ -68,9 +74,135 @@ def tarjetas_por_defecto():
     ]
 
 
-def cargar_datos():
+# ---------------------------------------------------------
+# PWA PARA INSTALAR EN ANDROID / IPHONE COMO APP
+# ---------------------------------------------------------
+def inyectar_pwa_movil():
+    icono_b64 = ""
+    mime_icono = "image/png"
+    for ruta in [
+        "capu_normal.jpeg",
+        "assets/capu_normal.jpeg",
+        "capu_caminando.png",
+        "assets/capu_caminando.png",
+    ]:
+        if os.path.exists(ruta):
+            ext = os.path.splitext(ruta)[1].lower()
+            mime_icono = "image/png" if ext == ".png" else "image/jpeg"
+            with open(ruta, "rb") as f:
+                icono_b64 = base64.b64encode(f.read()).decode("utf-8")
+            break
+
+    manifest = {
+        "name": "FinanzaPro — Control con Capu",
+        "short_name": "FinanzaPro",
+        "start_url": "/",
+        "display": "standalone",
+        "background_color": "#0d1c32",
+        "theme_color": "#0d1c32",
+        "orientation": "portrait",
+    }
+    if icono_b64:
+        manifest["icons"] = [
+            {
+                "src": f"data:{mime_icono};base64,{icono_b64}",
+                "sizes": "512x512",
+                "type": mime_icono,
+            }
+        ]
+
+    manifest_b64 = base64.b64encode(json.dumps(manifest).encode("utf-8")).decode("utf-8")
+    icon_link = (
+        f"const lIcon = doc.createElement('link'); lIcon.rel = 'apple-touch-icon'; "
+        f"lIcon.href = 'data:{mime_icono};base64,{icono_b64}'; doc.head.appendChild(lIcon);"
+        if icono_b64
+        else ""
+    )
+
+    components.html(
+        f"""
+        <script>
+        (function() {{
+            const doc = window.parent.document;
+            if (!doc.querySelector('link[rel="manifest"]')) {{
+                const m = doc.createElement('link');
+                m.rel = 'manifest';
+                m.href = 'data:application/manifest+json;base64,{manifest_b64}';
+                doc.head.appendChild(m);
+
+                const metaTheme = doc.createElement('meta');
+                metaTheme.name = 'theme-color';
+                metaTheme.content = '#0d1c32';
+                doc.head.appendChild(metaTheme);
+
+                const metaCap = doc.createElement('meta');
+                metaCap.name = 'mobile-web-app-capable';
+                metaCap.content = 'yes';
+                doc.head.appendChild(metaCap);
+                {icon_link}
+            }}
+        }})();
+        </script>
+        """,
+        height=0,
+    )
+
+
+inyectar_pwa_movil()
+
+# Ajustes CSS globales para pantallas móviles en widgets nativos de Streamlit
+st.markdown(
+    """
+    <style>
+    @media (max-width: 768px) {
+        .block-container {
+            padding-top: 1.2rem !important;
+            padding-left: 0.75rem !important;
+            padding-right: 0.75rem !important;
+        }
+        div[data-testid="stMetricValue"] {
+            font-size: 1.35rem !important;
+        }
+        button[kind="primary"], button[kind="secondary"] {
+            min-height: 44px !important;
+        }
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+
+# ---------------------------------------------------------
+# AUTENTICACIÓN Y BASE DE DATOS POR USUARIO (JSON)
+# ---------------------------------------------------------
+def cargar_usuarios() -> dict:
+    if os.path.exists(ARCH_USUARIOS):
+        try:
+            with open(ARCH_USUARIOS, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {}
+
+
+def guardar_usuarios(usuarios: dict):
+    with open(ARCH_USUARIOS, "w", encoding="utf-8") as f:
+        json.dump(usuarios, f, ensure_ascii=False, indent=4)
+
+
+def archivo_usuario(correo: str) -> str:
+    limpio = "".join(c for c in correo.lower().strip() if c.isalnum() or c in ("@", ".", "_"))
+    limpio = limpio.replace("@", "_at_").replace(".", "_")
+    return f"datos_user_{limpio}.json"
+
+
+def cargar_datos_usuario(correo: str, nombre_defecto: str = "Usuario") -> dict:
+    ruta = archivo_usuario(correo)
+    # Si es la primera vez y existe finanzas_datos.json antiguo, lo migra al usuario
+    ruta_leer = ruta if os.path.exists(ruta) else ("finanzas_datos.json" if os.path.exists("finanzas_datos.json") else "")
     base = {
-        "usuario": "Jose Machado",
+        "usuario": nombre_defecto,
         "ingreso_base": 300.0,
         "porcentaje_gasto": 80.0,
         "extras_al_ahorro": True,
@@ -78,11 +210,11 @@ def cargar_datos():
         "gastos": [],
         "ingresos": [],
     }
-    if os.path.exists(ARCHIVO_DATOS):
+    if ruta_leer:
         try:
-            with open(ARCHIVO_DATOS, "r", encoding="utf-8") as f:
+            with open(ruta_leer, "r", encoding="utf-8") as f:
                 data = json.load(f)
-                base["usuario"] = str(data.get("usuario", "Jose Machado"))
+                base["usuario"] = str(data.get("usuario", nombre_defecto))
                 base["ingreso_base"] = float(data.get("ingreso_base", 300.0))
                 base["porcentaje_gasto"] = float(data.get("porcentaje_gasto", 80.0))
                 base["extras_al_ahorro"] = bool(data.get("extras_al_ahorro", True))
@@ -97,6 +229,9 @@ def cargar_datos():
 
 
 def guardar_datos():
+    correo = st.session_state.get("usuario_correo", "")
+    if not correo:
+        return
     payload = {
         "usuario": st.session_state["usuario"],
         "ingreso_base": st.session_state["ingreso_base"],
@@ -106,12 +241,94 @@ def guardar_datos():
         "gastos": st.session_state["gastos"],
         "ingresos": st.session_state["ingresos"],
     }
-    with open(ARCHIVO_DATOS, "w", encoding="utf-8") as f:
+    with open(archivo_usuario(correo), "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, indent=4)
 
 
 # ---------------------------------------------------------
-# GESTOS, IMÁGENES/GIFS Y BURBUJA DE CAPU
+# PANTALLA DE INICIO DE SESIÓN Y REGISTRO (MÓVIL + PC)
+# ---------------------------------------------------------
+if "autenticado" not in st.session_state:
+    st.session_state["autenticado"] = False
+if "usuario_correo" not in st.session_state:
+    st.session_state["usuario_correo"] = ""
+
+if not st.session_state["autenticado"]:
+    st.markdown("## 🐱 FinanzaPro")
+    st.caption("Control financiero personal, tarjetas, cuotas y asistente Capu.")
+
+    tab_login, tab_registro = st.tabs(["🔑 Iniciar Sesión", "📝 Crear Cuenta"])
+    usuarios_db = cargar_usuarios()
+
+    with tab_login:
+        with st.form("form_login", clear_on_submit=False):
+            login_correo = st.text_input("Correo electrónico:", placeholder="tu@correo.com").lower().strip()
+            login_pass = st.text_input("Contraseña:", type="password")
+            btn_login = st.form_submit_button("Entrar a mi cuenta", type="primary", use_container_width=True)
+
+        if btn_login:
+            user_reg = usuarios_db.get(login_correo)
+            pass_hash = hash_password(login_pass)
+            if user_reg and (
+                user_reg.get("password_hash") == pass_hash or user_reg.get("password") == login_pass
+            ):
+                st.session_state["autenticado"] = True
+                st.session_state["usuario_correo"] = login_correo
+                datos_u = cargar_datos_usuario(login_correo, user_reg.get("nombre", "Usuario"))
+                st.session_state["usuario"] = datos_u["usuario"]
+                st.session_state["ingreso_base"] = datos_u["ingreso_base"]
+                st.session_state["porcentaje_gasto"] = datos_u["porcentaje_gasto"]
+                st.session_state["extras_al_ahorro"] = datos_u["extras_al_ahorro"]
+                st.session_state["tarjetas"] = datos_u["tarjetas"]
+                st.session_state["gastos"] = datos_u["gastos"]
+                st.session_state["ingresos"] = datos_u["ingresos"]
+                st.session_state["datos_cargados"] = True
+                st.rerun()
+            else:
+                st.error("Correo o contraseña incorrectos.")
+
+    with tab_registro:
+        with st.form("form_registro", clear_on_submit=False):
+            reg_nombre = st.text_input("Nombre o alias:", placeholder="Ej. Jose Machado")
+            reg_correo = st.text_input("Correo electrónico:", placeholder="tu@correo.com").lower().strip()
+            reg_pass = st.text_input("Crea una contraseña (mín. 4 caracteres):", type="password")
+            reg_pass_2 = st.text_input("Repite tu contraseña:", type="password")
+            btn_reg = st.form_submit_button("Crear Cuenta y Entrar", type="primary", use_container_width=True)
+
+        if btn_reg:
+            if not reg_nombre.strip() or "@" not in reg_correo or len(reg_pass) < 4:
+                st.error("Ingresa tu nombre, un correo válido y una contraseña de al menos 4 caracteres.")
+            elif reg_pass != reg_pass_2:
+                st.error("Las contraseñas no coinciden.")
+            elif reg_correo in usuarios_db:
+                st.error("Ese correo ya está registrado. Inicia sesión en la pestaña anterior.")
+            else:
+                usuarios_db[reg_correo] = {
+                    "nombre": reg_nombre.strip(),
+                    "password_hash": hash_password(reg_pass),
+                    "creado": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                }
+                guardar_usuarios(usuarios_db)
+                st.session_state["autenticado"] = True
+                st.session_state["usuario_correo"] = reg_correo
+                st.session_state["usuario"] = reg_nombre.strip()
+                st.session_state["ingreso_base"] = 300.0
+                st.session_state["porcentaje_gasto"] = 80.0
+                st.session_state["extras_al_ahorro"] = True
+                st.session_state["tarjetas"] = tarjetas_por_defecto()
+                st.session_state["gastos"] = []
+                st.session_state["ingresos"] = []
+                st.session_state["datos_cargados"] = True
+                guardar_datos()
+                st.success("¡Cuenta creada! Cargando tu panel...")
+                st.rerun()
+
+    st.info("💡 **Para usarla como App en Android:** Abre este enlace en Chrome -> menú **⋮** -> **Agregar a pantalla de inicio**.")
+    st.stop()
+
+
+# ---------------------------------------------------------
+# GESTOS, IMÁGENES/GIFS Y BURBUJA DE CAPU (ADAPTADA A MÓVIL)
 # ---------------------------------------------------------
 RUTAS_GESTOS_CAPU = {
     "caminando": [
@@ -332,19 +549,21 @@ def mostrar_capu_burbuja(mensaje: str, gesto: str = "caminando"):
 
     html_capu = f"""
     <style>
+      * {{ box-sizing: border-box; }}
+      body {{ margin: 0; padding: 0; background: transparent; }}
       .capu-escenario {{
         display: flex;
         align-items: center;
-        gap: 18px;
-        padding: 16px 20px;
+        gap: 14px;
+        padding: 12px 14px;
         background: linear-gradient(135deg, #fffbeb 0%, #f8fafc 100%);
         border: 1.5px solid #cbd5e1;
-        border-radius: 16px;
+        border-radius: 14px;
         overflow: hidden;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       }}
       .capu-carril {{
-        width: 145px;
+        width: 115px;
         flex-shrink: 0;
         display: flex;
         align-items: center;
@@ -353,8 +572,8 @@ def mostrar_capu_burbuja(mensaje: str, gesto: str = "caminando"):
         animation: {anim_css};
       }}
       .capu-foto {{
-        width: 86px;
-        height: 86px;
+        width: 72px;
+        height: 72px;
         border-radius: 50%;
         object-fit: cover;
         border: 3px solid {color_gesto};
@@ -362,58 +581,80 @@ def mostrar_capu_burbuja(mensaje: str, gesto: str = "caminando"):
         display: flex;
         align-items: center;
         justify-content: center;
-        font-size: 44px;
-        box-shadow: 0 6px 14px rgba(15, 23, 42, 0.12);
+        font-size: 38px;
+        box-shadow: 0 4px 10px rgba(15, 23, 42, 0.12);
       }}
       .capu-burbuja {{
         position: relative;
         flex: 1;
+        min-width: 0;
         background: #ffffff;
         border: 2px solid #0f172a;
-        border-radius: 16px;
-        padding: 13px 18px;
+        border-radius: 14px;
+        padding: 10px 14px;
         color: #0f172a;
-        font-size: 15px;
-        line-height: 1.45;
-        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+        font-size: 14px;
+        line-height: 1.4;
+        box-shadow: 0 3px 10px rgba(15, 23, 42, 0.08);
       }}
       .capu-burbuja::before {{
         content: "";
         position: absolute;
-        left: -12px;
-        top: 22px;
-        border-width: 8px 12px 8px 0;
+        left: -11px;
+        top: 18px;
+        border-width: 7px 11px 7px 0;
         border-style: solid;
         border-color: transparent #0f172a transparent transparent;
       }}
       .capu-badge {{
         display: inline-block;
-        font-size: 11px;
+        font-size: 10px;
         font-weight: 700;
         text-transform: uppercase;
         letter-spacing: 0.05em;
         color: {color_gesto};
-        margin-bottom: 4px;
+        margin-bottom: 3px;
+      }}
+      @media (max-width: 560px) {{
+        .capu-escenario {{
+          flex-direction: column;
+          align-items: flex-start;
+          gap: 10px;
+          padding: 12px;
+        }}
+        .capu-carril {{
+          width: 100%;
+        }}
+        .capu-foto {{
+          width: 60px;
+          height: 60px;
+          font-size: 32px;
+        }}
+        .capu-burbuja {{
+          width: 100%;
+          font-size: 13.5px;
+        }}
+        .capu-burbuja::before {{
+          display: none;
+        }}
       }}
       @keyframes caminarPaso {{
         0%   {{ transform: translateX(0px) translateY(0px); }}
-        25%  {{ transform: translateX(14px) translateY(-5px); }}
-        50%  {{ transform: translateX(28px) translateY(0px); }}
-        75%  {{ transform: translateX(42px) translateY(-5px); }}
-        100% {{ transform: translateX(52px) translateY(0px); }}
+        50%  {{ transform: translateX(18px) translateY(-4px); }}
+        100% {{ transform: translateX(34px) translateY(0px); }}
       }}
       @keyframes hablarSalto {{
         0%, 100% {{ transform: translateY(0px) scale(1); }}
-        50%      {{ transform: translateY(-7px) scale(1.04); }}
+        50%      {{ transform: translateY(-6px) scale(1.03); }}
       }}
       @keyframes curiosoInclinar {{
         0%, 100% {{ transform: rotate(0deg) scale(1); }}
-        50%      {{ transform: rotate(9deg) scale(1.03); }}
+        50%      {{ transform: rotate(8deg) scale(1.03); }}
       }}
       @keyframes molestoSacudida {{
         0%, 100% {{ transform: translateX(0px) rotate(0deg); }}
-        25%      {{ transform: translateX(-5px) rotate(-3deg); }}
-        75%      {{ transform: translateX(5px) rotate(3deg); }}
+        25%      {{ transform: translateX(-4px) rotate(-3deg); }}
+        75%      {{ transform: translateX(4px) rotate(3deg); }}
       }}
     </style>
 
@@ -437,28 +678,15 @@ def mostrar_capu_burbuja(mensaje: str, gesto: str = "caminando"):
         if (idx <= texto.length) {{
           destino.textContent = texto.slice(0, idx);
           idx++;
-          setTimeout(tipear, 18);
+          setTimeout(tipear, 16);
         }}
       }}
       tipear();
     </script>
     """
-    components.html(html_capu, height=148)
+    alto_burbuja = max(175, 145 + (len(mensaje) // 55) * 24)
+    components.html(html_capu, height=alto_burbuja)
 
-
-# ---------------------------------------------------------
-# INICIALIZACIÓN DE ESTADO DE SESIÓN
-# ---------------------------------------------------------
-if "datos_cargados" not in st.session_state:
-    datos_ini = cargar_datos()
-    st.session_state["usuario"] = datos_ini["usuario"]
-    st.session_state["ingreso_base"] = datos_ini["ingreso_base"]
-    st.session_state["porcentaje_gasto"] = datos_ini["porcentaje_gasto"]
-    st.session_state["extras_al_ahorro"] = datos_ini["extras_al_ahorro"]
-    st.session_state["tarjetas"] = datos_ini["tarjetas"]
-    st.session_state["gastos"] = datos_ini["gastos"]
-    st.session_state["ingresos"] = datos_ini["ingresos"]
-    st.session_state["datos_cargados"] = True
 
 if "consulta_capu" not in st.session_state:
     st.session_state["consulta_capu"] = ""
@@ -469,26 +697,40 @@ if "gesto_gemini" not in st.session_state:
 
 
 # ---------------------------------------------------------
-# BARRA LATERAL: PERÍODO, REGLAS Y RESPALDO JSON
+# SELECTOR RÁPIDO DE PERÍODO VISIBLE EN MÓVIL + BARRA LATERAL
 # ---------------------------------------------------------
-st.sidebar.title("⚙️ FinanzaPro — Control")
-
 meses = [
     "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
     "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
 ]
-mes_idx = st.sidebar.selectbox(
-    "Mes del ciclo:",
-    list(range(12)),
-    index=datetime.now().month - 1,
-    format_func=lambda i: meses[i],
-)
+
+top_c1, top_c2, top_c3 = st.columns([2, 1.3, 1.2])
+with top_c1:
+    mes_idx = st.selectbox(
+        "📅 Mes:",
+        list(range(12)),
+        index=datetime.now().month - 1,
+        format_func=lambda i: meses[i],
+        key="mes_principal_movil",
+    )
+with top_c2:
+    anio_sel = st.selectbox("📆 Año:", list(range(2026, 2036)), index=0, key="anio_principal_movil")
+with top_c3:
+    st.write("")
+    if st.button("🚪 Salir", use_container_width=True):
+        st.session_state["autenticado"] = False
+        st.session_state["usuario_correo"] = ""
+        st.rerun()
+
 mes_numero = mes_idx + 1
 mes_nombre = meses[mes_idx]
-anio_sel = st.sidebar.selectbox("Año:", list(range(2026, 2036)), index=0)
 
+# Barra lateral: Reglas y Respaldo
+st.sidebar.title(f"👤 {st.session_state['usuario']}")
+st.sidebar.caption(st.session_state["usuario_correo"])
 st.sidebar.markdown("---")
-usuario_in = st.sidebar.text_input("Usuario:", value=st.session_state["usuario"])
+
+usuario_in = st.sidebar.text_input("Nombre visible:", value=st.session_state["usuario"])
 ingreso_base = st.sidebar.number_input(
     "Ingreso mensual base ($):",
     min_value=0.0,
@@ -528,7 +770,6 @@ st.sidebar.caption(f"Tope gasto mensual: **${limite_gasto_mensual:,.2f}**")
 st.sidebar.caption(f"Tope gasto quincenal: **${limite_gasto_quincenal:,.2f}**")
 st.sidebar.caption(f"Ahorro base mensual: **${ahorro_base_mensual:,.2f}**")
 
-# Respaldo / Restauración JSON
 st.sidebar.markdown("---")
 st.sidebar.subheader("💾 Respaldo de Datos")
 json_backup = json.dumps(
@@ -642,7 +883,6 @@ for g in st.session_state["gastos"]:
         total_iva_mes += iva_mes_item
         total_solca_mes += solca_mes_item
 
-# Ordenar cuotas de mayor a menor plazo (ej. 12 cuotas -> 6 cuotas -> 3 cuotas -> 1 cuota)
 gastos_proyectados.sort(
     key=lambda item: (item["Cuotas Totales"], item["Monto a Pagar"]),
     reverse=True,
@@ -676,7 +916,6 @@ disponible_mes = limite_gasto_mensual - total_gastos_mes
 ahorro_proyectado_mes = ahorro_base_mensual + (extras_mes if extras_al_ahorro else 0.0)
 balance_neto = total_ingresos_mes - total_gastos_mes
 
-# Calcular consumo actual por cada tarjeta configurada
 tarjetas_detalle = []
 alerta_tarjeta = False
 tarjetas_excedidas = []
@@ -764,7 +1003,7 @@ with st.form("form_pregunta_capu", clear_on_submit=False):
         pregunta_in = st.text_input(
             "Pregúntale a Capu:",
             value=st.session_state["consulta_capu"],
-            placeholder="Ej. ¿Cómo van mis tarjetas frente a su máximo a pagar? ¿Cuánto ahorro este mes?",
+            placeholder="Ej. ¿Cómo van mis tarjetas? ¿Cuánto ahorro este mes?",
             label_visibility="collapsed",
         )
     with col_p2:
@@ -810,12 +1049,15 @@ if os.path.exists("index.html"):
         gastos=gastos_proyectados,
         tarjetas=tarjetas_detalle,
     )
-    alto_dinamico = max(720, 560 + max(len(gastos_proyectados), len(tarjetas_detalle) * 2) * 52)
+    alto_dinamico = max(
+        820,
+        660 + len(gastos_proyectados) * 52 + len(tarjetas_detalle) * 145,
+    )
     components.html(html_dashboard, height=alto_dinamico, scrolling=True)
 else:
     st.error("No se encontró `index.html` en la raíz del proyecto.")
 
-# Barra rápida de metas adicionales (Cupo quincenal, Ahorro, IVA y SOLCA)
+# Barra rápida de metas adicionales
 k1, k2, k3, k4 = st.columns(4)
 with k1:
     st.metric("Disponible Cupo Gasto", f"${disponible_mes:,.2f}", f"Quincenal: ${limite_gasto_quincenal:,.2f}")
@@ -833,7 +1075,7 @@ st.markdown("---")
 # 3. GESTIÓN DE TARJETAS, GASTOS E INGRESOS
 # ---------------------------------------------------------
 tab_gasto, tab_ingreso, tab_tarjetas = st.tabs(
-    ["🛍️ Registrar Gasto", "💵 Registrar Ingreso / Extra", "💳 Configurar Tarjetas (Corte y Máx. a Pagar)"]
+    ["🛍️ Registrar Gasto", "💵 Registrar Ingreso / Extra", "💳 Configurar Tarjetas"]
 )
 
 with tab_gasto:
@@ -933,7 +1175,7 @@ with tab_gasto:
             aplica_solca = st.checkbox("Aplicar 0.5% SOLCA", key="g_solca")
         interes_pct = st.number_input("Interés adicional (%):", min_value=0.0, value=0.0, step=0.5, key="g_int")
 
-    if st.button("💾 Guardar Gasto", type="primary", key="btn_gasto"):
+    if st.button("💾 Guardar Gasto", type="primary", key="btn_gasto", use_container_width=True):
         if not concepto.strip() or monto_base <= 0:
             st.error("Ingresa un concepto y un monto mayor a $0.00.")
         else:
@@ -997,7 +1239,7 @@ with tab_ingreso:
 
     fecha_ing = st.date_input("Fecha:", value=date.today(), key="i_fecha")
 
-    if st.button("💾 Guardar Ingreso", type="primary", key="btn_ingreso"):
+    if st.button("💾 Guardar Ingreso", type="primary", key="btn_ingreso", use_container_width=True):
         if not fuente.strip() or monto_ing <= 0:
             st.error("Ingresa una fuente y un monto mayor a $0.00.")
         else:
@@ -1058,7 +1300,7 @@ with tab_tarjetas:
             }
         )
 
-    if st.button("💾 Guardar Tarjetas", type="primary", key="btn_save_tarjetas"):
+    if st.button("💾 Guardar Tarjetas", type="primary", key="btn_save_tarjetas", use_container_width=True):
         st.session_state["tarjetas"] = nuevas_tarjetas
         guardar_datos()
         st.success("¡Tarjetas actualizadas en FinanzaPro!")
@@ -1102,7 +1344,7 @@ with e1:
 
             b_upd, b_del = st.columns(2)
             with b_upd:
-                if st.button("Guardar cambio", key="btn_upd_g"):
+                if st.button("Guardar cambio", key="btn_upd_g", use_container_width=True):
                     st.session_state["gastos"][pos_real]["Concepto"] = n_conc.strip() or reg_g["Concepto"]
                     st.session_state["gastos"][pos_real]["Cuota a Pagar"] = round(float(n_pagar), 2)
                     st.session_state["gastos"][pos_real]["Cuota Actual"] = int(n_cact)
@@ -1110,7 +1352,7 @@ with e1:
                     guardar_datos()
                     st.rerun()
             with b_del:
-                if st.button("Eliminar gasto", key="btn_del_g"):
+                if st.button("Eliminar gasto", key="btn_del_g", use_container_width=True):
                     st.session_state["gastos"].pop(pos_real)
                     guardar_datos()
                     st.rerun()
@@ -1135,13 +1377,13 @@ with e2:
 
             bi_upd, bi_del = st.columns(2)
             with bi_upd:
-                if st.button("Guardar ingreso", key="btn_upd_i"):
+                if st.button("Guardar ingreso", key="btn_upd_i", use_container_width=True):
                     st.session_state["ingresos"][pos_i]["Fuente"] = n_fuen.strip() or reg_i["Fuente"]
                     st.session_state["ingresos"][pos_i]["Monto"] = round(float(n_mont), 2)
                     guardar_datos()
                     st.rerun()
             with bi_del:
-                if st.button("Eliminar ingreso", key="btn_del_i"):
+                if st.button("Eliminar ingreso", key="btn_del_i", use_container_width=True):
                     st.session_state["ingresos"].pop(pos_i)
                     guardar_datos()
                     st.rerun()
@@ -1190,7 +1432,6 @@ with ex1:
                 writer, sheet_name=nombre_hoja_excel("Gastos_Mes", hojas_usadas), index=False
             )
 
-            # Separación por cada tarjeta configurada + Efectivo/Otros
             indices_asignados = set()
             for t in tarjetas_detalle:
                 norm_t = normalizar_texto(t["nombre"])
