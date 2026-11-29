@@ -91,6 +91,17 @@ def tarjetas_por_defecto():
     ]
 
 
+def obtener_api_key_gemini() -> str:
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        try:
+            if "GEMINI_API_KEY" in st.secrets:
+                api_key = str(st.secrets["GEMINI_API_KEY"]).strip()
+        except Exception:
+            pass
+    return api_key
+
+
 # ---------------------------------------------------------
 # PWA PARA INSTALAR COMO APP EN ANDROID / IPHONE
 # ---------------------------------------------------------
@@ -456,14 +467,7 @@ def _respuesta_local_respaldo(pregunta: str, contexto: dict) -> str:
 
 
 def responder_consulta_capu(pregunta: str, contexto: dict):
-    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    if not api_key:
-        try:
-            if "GEMINI_API_KEY" in st.secrets:
-                api_key = str(st.secrets["GEMINI_API_KEY"]).strip()
-        except Exception:
-            pass
-
+    api_key = obtener_api_key_gemini()
     if not genai or not types or not api_key:
         texto_fb = _respuesta_local_respaldo(pregunta, contexto)
         gesto_fb = resolver_gesto_capu(
@@ -543,11 +547,10 @@ def responder_consulta_capu(pregunta: str, contexto: dict):
 
 
 def interpretar_dictado_gasto(frase: str, tarjetas_lista: list, meses_lista: list) -> dict:
-    """Extrae concepto, monto, cuotas y medio de pago desde una frase dictada por voz."""
+    """Extrae concepto, monto, cuotas y medio de pago desde una frase dictada o escrita."""
     texto = (frase or "").strip()
     norm = normalizar_texto(texto)
 
-    # Monto: busca números con o sin decimales
     montos = re.findall(r"\d+(?:[.,]\d{1,2})?", texto.replace("$", ""))
     monto_val = 0.0
     if montos:
@@ -556,22 +559,21 @@ def interpretar_dictado_gasto(frase: str, tarjetas_lista: list, meses_lista: lis
         except Exception:
             monto_val = 0.0
 
-    # Cuotas: ej. "a 3 meses", "3 cuotas", "diferido 6"
     cuotas_val = 1
     m_cuotas = re.search(r"(?:a\s+|en\s+|de\s+)?(\d{1,3})\s*(?:meses|cuotas|plazos)", norm)
     if m_cuotas:
         cuotas_val = max(1, min(120, int(m_cuotas.group(1))))
 
-    # Medio de pago / tarjeta
     medio_elegido = "💵 Efectivo / Transferencia"
     for t in tarjetas_lista:
         if normalizar_texto(t.get("nombre", "")) and normalizar_texto(t["nombre"]) in norm:
             medio_elegido = f"💳 {t['nombre']} (Corte día {t['dia_corte']})"
             break
-    if medio_elegido == "💵 Efectivo / Transferencia" and ("recurrente" in norm or "netflix" in norm or "suscripcion" in norm):
+    if medio_elegido == "💵 Efectivo / Transferencia" and (
+        "recurrente" in norm or "netflix" in norm or "suscripcion" in norm
+    ):
         medio_elegido = "🔄 Pago Recurrente Mensual"
 
-    # Concepto aproximado
     concepto_limpio = re.sub(
         r"\b(capu|capuchino|hoy|hice|una|compra|gaste|pague|en|por|de|a|meses|cuotas|diferido|con|la|tarjeta|dolares|usd)\b",
         " ",
@@ -580,15 +582,7 @@ def interpretar_dictado_gasto(frase: str, tarjetas_lista: list, meses_lista: lis
     concepto_limpio = re.sub(r"\d+(?:[.,]\d{1,2})?", " ", concepto_limpio)
     concepto_limpio = " ".join(concepto_limpio.split()).title() or "Compra por voz"
 
-    # Si hay Gemini configurado, intentamos afinar con JSON estructurado
-    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    if not api_key:
-        try:
-            if "GEMINI_API_KEY" in st.secrets:
-                api_key = str(st.secrets["GEMINI_API_KEY"]).strip()
-        except Exception:
-            pass
-
+    api_key = obtener_api_key_gemini()
     if genai and types and api_key and texto:
         nombres_t = [t.get("nombre", "") for t in tarjetas_lista]
         prompt = (
@@ -634,15 +628,34 @@ def interpretar_dictado_gasto(frase: str, tarjetas_lista: list, meses_lista: lis
     }
 
 
+def transcribir_audio_con_gemini(audio_bytes: bytes, mime_type: str = "audio/wav") -> str:
+    """Transcribe un audio grabado con st.audio_input usando Gemini si está disponible."""
+    api_key = obtener_api_key_gemini()
+    if not genai or not types or not api_key or not audio_bytes:
+        return ""
+    try:
+        client = genai.Client(api_key=api_key)
+        resp = client.models.generate_content(
+            model=MODELO_GEMINI,
+            contents=[
+                types.Part.from_bytes(data=audio_bytes, mime_type=mime_type or "audio/wav"),
+                "Transcribe exactamente en español lo que dijo el usuario sobre su compra o gasto. Devuelve solo el texto transcrito.",
+            ],
+        )
+        return (resp.text or "").strip()
+    except Exception:
+        return ""
+
+
 def componente_voz_capu_gasto():
-    """Captura dictado por voz en el navegador y lo pasa al input de dictado de Streamlit."""
+    """Captura voz via Web Speech API y la envía por query param para sincronizar con Streamlit."""
     html_voz = """
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0 8px 0;">
       <button type="button" id="btn-voz-gasto"
         style="padding:9px 14px;border-radius:10px;border:1px solid #0f172a;background:#0d1c32;color:#ffffff;font-weight:600;font-size:13px;cursor:pointer;">
         🎙️ Dictar compra a Capu
       </button>
-      <span id="estado-voz-gasto" style="font-size:12px;color:#475569;"></span>
+      <span id="estado-voz-gasto" style="font-size:12px;color:#64748b;"></span>
     </div>
     <script>
       const btn = document.getElementById("btn-voz-gasto");
@@ -650,7 +663,7 @@ def componente_voz_capu_gasto():
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 
       if (!SR) {
-        estado.textContent = "Dictado por voz no disponible aquí; escribe la frase en el campo de abajo.";
+        estado.textContent = "Web Speech no disponible aquí; usa grabar audio abajo o escribe la frase.";
         btn.disabled = true;
       } else {
         btn.onclick = () => {
@@ -664,19 +677,13 @@ def componente_voz_capu_gasto():
           rec.onresult = (event) => {
             const dicho = event.results[0][0].transcript;
             estado.textContent = 'Escuché: "' + dicho + '"';
-            const inputs = window.parent.document.querySelectorAll('input[type="text"]');
-            for (const inp of inputs) {
-              if (inp.placeholder && inp.placeholder.toLowerCase().includes("dicta o escribe aqui")) {
-                const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
-                setter.call(inp, dicho);
-                inp.dispatchEvent(new Event("input", { bubbles: true }));
-                break;
-              }
-            }
+            const parentUrl = new URL(window.parent.location.href);
+            parentUrl.searchParams.set("voz_capu", dicho);
+            window.parent.location.href = parentUrl.toString();
           };
 
           rec.onerror = (e) => {
-            estado.textContent = "Aviso micrófono: " + e.error + ". Puedes escribir la frase manualmente.";
+            estado.textContent = "Aviso micrófono (" + e.error + "). Usa 'Grabar audio' abajo o escribe tu frase.";
           };
         };
       }
@@ -713,7 +720,6 @@ def calcular_avisos_y_cuotas_finales(gastos_lista: list, tarjetas_lista: list, m
             if fecha_str:
                 try:
                     f_ini = datetime.strptime(fecha_str, "%Y-%m-%d").date()
-                    # Mes en que ocurre la cuota final relativa a cuota_inicial en fecha_inicio
                     delta_fin = (ctot - cact) + ((hoy.year - f_ini.year) * 12 + (hoy.month - f_ini.month))
                     an_fin, ms_fin = sumar_meses(hoy.year, hoy.month, max(0, delta_fin))
                     fin_txt = f" — cuota final aprox. en {meses_lista[ms_fin - 1]} {an_fin}"
@@ -906,9 +912,28 @@ for k, v in {
     "respuesta_capu": "",
     "gesto_gemini": "",
     "borrador_voz": None,
+    "voz_frase_input": "",
 }.items():
     if k not in st.session_state:
         st.session_state[k] = v
+
+# Captura texto dictado por voz vía query param si el navegador lo envió
+if "voz_capu" in st.query_params:
+    texto_q = str(st.query_params.get("voz_capu", "")).strip()
+    del st.query_params["voz_capu"]
+    if texto_q:
+        st.session_state["voz_frase_input"] = texto_q
+        st.session_state["borrador_voz"] = interpretar_dictado_gasto(
+            texto_q, st.session_state["tarjetas"], [
+                "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+                "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
+            ]
+        )
+        b_tmp = st.session_state["borrador_voz"]
+        st.session_state["g_concepto"] = b_tmp["concepto"]
+        st.session_state["g_monto"] = float(b_tmp["monto"])
+        st.session_state["g_ctot"] = int(b_tmp["cuotas"])
+        st.session_state["g_medio"] = b_tmp["medio_pago"]
 
 
 # ---------------------------------------------------------
@@ -1030,7 +1055,7 @@ if archivo_subido is not None:
 
 
 # ---------------------------------------------------------
-# CÁLCULOS, PROYECCIÓN DE CUOTAS (1/3 -> 2/3 -> 3/3) Y RECURRENTES
+# CÁLCULOS, PROYECCIÓN DE CUOTAS Y RECURRENTES
 # ---------------------------------------------------------
 gastos_proyectados = []
 total_gastos_mes = 0.0
@@ -1114,15 +1139,19 @@ df_ingresos = pd.DataFrame(ingresos_mes)
 
 ingresos_sueldo_reg = (
     float(df_ingresos[df_ingresos["Tipo"] == "Ingreso Base / Sueldo"]["Monto"].sum())
-    if not df_ingresos.empty
+    if not df_ingresos.empty and "Tipo" in df_ingresos.columns
     else 0.0
 )
 extras_mes = (
     float(df_ingresos[df_ingresos["Tipo"] == "Trabajo Extra / Freelance"]["Monto"].sum())
-    if not df_ingresos.empty
+    if not df_ingresos.empty and "Tipo" in df_ingresos.columns
     else 0.0
 )
-ingresos_registrados_mes = float(df_ingresos["Monto"].sum()) if not df_ingresos.empty else 0.0
+ingresos_registrados_mes = (
+    float(df_ingresos["Monto"].sum())
+    if not df_ingresos.empty and "Monto" in df_ingresos.columns
+    else 0.0
+)
 
 total_ingresos_mes = (
     ingresos_registrados_mes
@@ -1301,46 +1330,80 @@ st.markdown("---")
 
 
 # ---------------------------------------------------------
-# 3. GESTIÓN DE TARJETAS, GASTOS (CON VOZ) E INGRESOS
+# 3. GESTIÓN DE TARJETAS, GASTOS (CON VOZ / AUDIO) E INGRESOS
 # ---------------------------------------------------------
 tab_gasto, tab_ingreso, tab_tarjetas = st.tabs(
     ["🛍️ Registrar Gasto (Voz / Manual)", "💵 Registrar Ingreso / Extra", "💳 Configurar Tarjetas"]
 )
 
+medios_opciones = [
+    f"💳 {t['nombre']} (Corte día {t['dia_corte']})"
+    for t in st.session_state["tarjetas"]
+] + [
+    "🔄 Pago Recurrente Mensual",
+    "💵 Efectivo / Transferencia",
+]
+
 with tab_gasto:
-    st.markdown("**🎙️ Comando de voz de Capu para rellenar campos**")
+    st.markdown("**🎙️ Comando de voz o audio para que Capu rellene los campos**")
     componente_voz_capu_gasto()
+
+    audio_grabado = st.audio_input("O graba tu compra aquí (respaldo si el micrófono del navegador da 'network'):", key="audio_gasto_capu")
+    if audio_grabado is not None:
+        audio_bytes = audio_grabado.getvalue()
+        audio_hash = hashlib.md5(audio_bytes).hexdigest()
+        if st.session_state.get("ultimo_audio_hash") != audio_hash:
+            st.session_state["ultimo_audio_hash"] = audio_hash
+            transcrito = transcribir_audio_con_gemini(audio_bytes, getattr(audio_grabado, "type", "audio/wav"))
+            if transcrito:
+                st.session_state["voz_frase_input"] = transcrito
+                b_aud = interpretar_dictado_gasto(transcrito, st.session_state["tarjetas"], meses)
+                st.session_state["borrador_voz"] = b_aud
+                st.session_state["g_concepto"] = b_aud["concepto"]
+                st.session_state["g_monto"] = float(b_aud["monto"])
+                st.session_state["g_ctot"] = int(b_aud["cuotas"])
+                if b_aud["medio_pago"] in medios_opciones:
+                    st.session_state["g_medio"] = b_aud["medio_pago"]
+                st.rerun()
+            else:
+                st.caption("Audio grabado. Escribe o pega lo que dijiste en el campo de frase y pulsa 'Interpretar con Capu'.")
+
     frase_voz = st.text_input(
         "Frase dictada o escrita para que Capu complete los campos:",
-        placeholder="Dicta o escribe aqui: ej. hoy hice una compra de 45 dolares en Supermaxi a 3 meses con Pacificard",
         key="voz_frase_input",
+        placeholder="Ej. hoy hice una compra de 45 dolares en Supermaxi a 3 meses con Pacificard",
     )
     if st.button("✨ Interpretar con Capu y rellenar campos", key="btn_interpretar_voz"):
         if frase_voz.strip():
-            st.session_state["borrador_voz"] = interpretar_dictado_gasto(
-                frase_voz, st.session_state["tarjetas"], meses
-            )
+            b_txt = interpretar_dictado_gasto(frase_voz, st.session_state["tarjetas"], meses)
+            st.session_state["borrador_voz"] = b_txt
+            st.session_state["g_concepto"] = b_txt["concepto"]
+            st.session_state["g_monto"] = float(b_txt["monto"])
+            st.session_state["g_ctot"] = int(b_txt["cuotas"])
+            if b_txt["medio_pago"] in medios_opciones:
+                st.session_state["g_medio"] = b_txt["medio_pago"]
             st.rerun()
 
     borrador = st.session_state.get("borrador_voz")
     if borrador:
         st.info(
-            f"Capu interpretó: **{borrador['concepto']}** | **${borrador['monto']:.2f}** | "
+            f"Capu completó: **{borrador['concepto']}** | **${borrador['monto']:.2f}** | "
             f"**{borrador['cuotas']} cuota(s)** | **{borrador['medio_pago']}**. Revisa y confirma abajo:"
         )
 
-    concepto_def = borrador["concepto"] if borrador else ""
+    if "g_concepto" not in st.session_state:
+        st.session_state["g_concepto"] = ""
+
     concepto = st.text_input(
         "Concepto / Establecimiento:",
-        value=concepto_def,
         placeholder="Ej. GanaVacaciones, Supermaxi, Gasolina, Netflix",
         key="g_concepto",
     )
 
-    sug_cuota_tot = borrador["cuotas"] if borrador else 1
+    sug_cuota_tot = 1
     sug_cuota_act = 1
-    sug_monto = borrador["monto"] if borrador else 0.0
-    sug_medio = borrador["medio_pago"] if borrador else None
+    sug_monto = 0.0
+    sug_medio = None
     encontrado = False
     norm_c = normalizar_texto(concepto)
 
@@ -1358,25 +1421,20 @@ with tab_gasto:
     if encontrado:
         st.info(f"Registro previo de **{concepto}** detectado: cuota sugerida **{sug_cuota_act}/{sug_cuota_tot}**.")
 
-    medios_opciones = [
-        f"💳 {t['nombre']} (Corte día {t['dia_corte']})"
-        for t in st.session_state["tarjetas"]
-    ] + [
-        "🔄 Pago Recurrente Mensual",
-        "💵 Efectivo / Transferencia",
-    ]
+    if "g_monto" not in st.session_state:
+        st.session_state["g_monto"] = float(sug_monto) if encontrado else 0.0
+    if "g_medio" not in st.session_state or st.session_state["g_medio"] not in medios_opciones:
+        st.session_state["g_medio"] = sug_medio if sug_medio in medios_opciones else medios_opciones[0]
 
     c1, c2, c3 = st.columns(3)
     with c1:
         monto_base = st.number_input(
             "Monto ($):",
             min_value=0.0,
-            value=float(sug_monto) if (borrador or encontrado) else 0.0,
             step=0.01,
             key="g_monto",
         )
-        idx_m = medios_opciones.index(sug_medio) if sug_medio in medios_opciones else 0
-        medio_pago = st.selectbox("Medio de pago:", medios_opciones, index=idx_m, key="g_medio")
+        medio_pago = st.selectbox("Medio de pago:", medios_opciones, key="g_medio")
 
         tarjeta_recurrente = ""
         if medio_pago == "🔄 Pago Recurrente Mensual":
@@ -1391,6 +1449,9 @@ with tab_gasto:
         es_efectivo = medio_pago == "💵 Efectivo / Transferencia"
         es_recurrente = medio_pago == "🔄 Pago Recurrente Mensual"
 
+        if "g_ctot" not in st.session_state:
+            st.session_state["g_ctot"] = int(sug_cuota_tot) if encontrado else (40 if es_recurrente else 1)
+
         if es_efectivo:
             cuotas_totales = 1
             cuota_actual = 1
@@ -1400,14 +1461,13 @@ with tab_gasto:
                 "Número total de cuotas:",
                 min_value=1,
                 max_value=120,
-                value=int(sug_cuota_tot) if (borrador or encontrado) else (40 if es_recurrente else 1),
                 key="g_ctot",
             )
             cuota_actual = st.number_input(
                 "Cuota actual:",
                 min_value=1,
                 max_value=int(cuotas_totales),
-                value=min(int(sug_cuota_act), int(cuotas_totales)) if (borrador or encontrado) else 1,
+                value=min(int(sug_cuota_act), int(cuotas_totales)) if encontrado else 1,
                 key="g_cact",
             )
         proyectar_meses = st.checkbox(
@@ -1476,6 +1536,10 @@ with tab_gasto:
             }
             st.session_state["gastos"].append(nuevo_gasto)
             st.session_state["borrador_voz"] = None
+            st.session_state["voz_frase_input"] = ""
+            st.session_state["g_concepto"] = ""
+            st.session_state["g_monto"] = 0.0
+            st.session_state["g_ctot"] = 1
             st.session_state["respuesta_capu"] = ""
             st.session_state["gesto_gemini"] = ""
             guardar_datos()
@@ -1600,7 +1664,7 @@ with e1:
                 if st.button("Guardar cambio", key="btn_upd_g", use_container_width=True):
                     st.session_state["gastos"][pos_real]["Concepto"] = n_conc.strip() or reg_g["Concepto"]
                     st.session_state["gastos"][pos_real]["Cuota a Pagar"] = round(float(n_pagar), 2)
-                    st.session_state["gastos"][pos_real]["Cuota Actual"] = int(n_cact)
+                    st.session_state["gastos"][pos_real]["Cuota Actual"] = min(int(n_cact), int(n_ctot))
                     st.session_state["gastos"][pos_real]["Cuotas Totales"] = int(n_ctot)
                     guardar_datos()
                     st.rerun()
