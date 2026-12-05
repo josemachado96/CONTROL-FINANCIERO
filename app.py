@@ -12,27 +12,6 @@ from zoneinfo import ZoneInfo
 
 from jinja2 import Template
 import pandas as pd
-from reportlab.lib.pagesizes import letter
-from reportlab.pdfgen import canvas
-import streamlit as st
-import streamlit.components.v1 as components
-
-try:
-    from google import genai
-    from google.genai import typesimport base64
-import hashlib
-import hmac
-import io
-import json
-import os
-import re
-import secrets
-import unicodedata
-from datetime import date, datetime
-from zoneinfo import ZoneInfo
-
-from jinja2 import Template
-import pandas as pd
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
 from reportlab.pdfgen import canvas
@@ -730,7 +709,7 @@ def interpretar_dictado_gasto(frase: str, tarjetas_lista: list, meses_lista: lis
         medio_elegido = "🔄 Pago Recurrente Mensual"
 
     iva_sugerido = "Sin IVA / Exento"
-    if "mas iva" in norm or "sumar iva" in norm or "sin iva" not in norm and "con iva" in norm:
+    if "iva" in norm:
         iva_sugerido = "Ya incluye IVA" if "con iva" in norm or "incluye iva" in norm else "Sumar IVA (15%)"
 
     concepto_limpio = re.sub(
@@ -1088,7 +1067,6 @@ def generar_pdf_reporte(
     dibujar_encabezado(pagina)
     y = alto - 92
 
-    # Bloque de Resumen General
     pdf.setFillColor(colors.HexColor("#f1f5f9"))
     pdf.roundRect(42, y - 54, ancho - 84, 62, 6, fill=1, stroke=0)
     pdf.setFillColor(colors.HexColor("#0f172a"))
@@ -1108,7 +1086,6 @@ def generar_pdf_reporte(
     )
     y -= 76
 
-    # Resumen por Tarjeta
     if tarjetas_detalle:
         pdf.setFont("Helvetica-Bold", 10.5)
         pdf.setFillColor(colors.HexColor("#0d1c32"))
@@ -1132,7 +1109,6 @@ def generar_pdf_reporte(
             y -= 14
         y -= 8
 
-    # Tabla de Gastos y Cuotas
     if y < 110:
         pdf.showPage()
         pagina += 1
@@ -1186,7 +1162,6 @@ def generar_pdf_reporte(
         pdf.drawString(48, y, "Sin gastos registrados en este mes.")
         y -= 20
 
-    # Sección de Préstamos (Recibidos y Otorgados)
     if y < 120:
         pdf.showPage()
         pagina += 1
@@ -1523,7 +1498,6 @@ disponible_mes = limite_gasto_mensual - total_gastos_mes
 ahorro_proyectado_mes = ahorro_base_mensual + (extras_mes if extras_al_ahorro else 0.0)
 balance_neto = total_ingresos_mes - total_gastos_mes
 
-# Totales de préstamos
 prestamos_por_cobrar = 0.0
 prestamos_por_pagar = 0.0
 for pr in st.session_state["prestamos"]:
