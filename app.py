@@ -39,17 +39,33 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
-ZONA_LOCAL = ZoneInfo("America/Guayaquil")
+ZONAS_HORARIAS_DISPONIBLES = [
+    "America/Guayaquil",
+    "Europe/Madrid",
+    "Atlantic/Canary",
+    "America/Bogota",
+    "America/Mexico_City",
+    "America/New_York",
+]
+ZONA_DEFECTO = "America/Guayaquil"
 ARCH_USUARIOS = "usuarios_db.json"
 MODELO_GEMINI = "gemini-2.5-flash-lite"
 
 
+def obtener_zona_local() -> ZoneInfo:
+    zona_str = st.session_state.get("zona_horaria", ZONA_DEFECTO)
+    try:
+        return ZoneInfo(str(zona_str))
+    except Exception:
+        return ZoneInfo(ZONA_DEFECTO)
+
+
 def hoy_local() -> date:
-    return datetime.now(ZONA_LOCAL).date()
+    return datetime.now(obtener_zona_local()).date()
 
 
 def ahora_local_str() -> str:
-    return datetime.now(ZONA_LOCAL).strftime("%Y-%m-%d %H:%M")
+    return datetime.now(obtener_zona_local()).strftime("%Y-%m-%d %H:%M")
 
 
 def normalizar_texto(texto: str) -> str:
@@ -246,6 +262,7 @@ def cargar_datos_usuario(correo: str, nombre_defecto: str = "Usuario") -> dict:
         "ingreso_base": 300.0,
         "porcentaje_gasto": 80.0,
         "extras_al_ahorro": True,
+        "zona_horaria": ZONA_DEFECTO,
         "tarjetas": tarjetas_por_defecto(),
         "gastos": [],
         "ingresos": [],
@@ -261,6 +278,7 @@ def cargar_datos_usuario(correo: str, nombre_defecto: str = "Usuario") -> dict:
                 base["ingreso_base"] = float(data.get("ingreso_base", 300.0))
                 base["porcentaje_gasto"] = float(data.get("porcentaje_gasto", 80.0))
                 base["extras_al_ahorro"] = bool(data.get("extras_al_ahorro", True))
+                base["zona_horaria"] = str(data.get("zona_horaria", ZONA_DEFECTO))
                 tarjetas_guardadas = data.get("tarjetas")
                 if isinstance(tarjetas_guardadas, list) and len(tarjetas_guardadas) > 0:
                     base["tarjetas"] = tarjetas_guardadas
@@ -281,6 +299,7 @@ def cargar_datos_usuario(correo: str, nombre_defecto: str = "Usuario") -> dict:
                 base["ingreso_base"] = float(data.get("ingreso_base", 300.0))
                 base["porcentaje_gasto"] = float(data.get("porcentaje_gasto", 80.0))
                 base["extras_al_ahorro"] = bool(data.get("extras_al_ahorro", True))
+                base["zona_horaria"] = str(data.get("zona_horaria", ZONA_DEFECTO))
                 tarjetas_guardadas = data.get("tarjetas")
                 if isinstance(tarjetas_guardadas, list) and len(tarjetas_guardadas) > 0:
                     base["tarjetas"] = tarjetas_guardadas
@@ -302,6 +321,7 @@ def guardar_datos():
         "ingreso_base": st.session_state["ingreso_base"],
         "porcentaje_gasto": st.session_state["porcentaje_gasto"],
         "extras_al_ahorro": st.session_state["extras_al_ahorro"],
+        "zona_horaria": st.session_state.get("zona_horaria", ZONA_DEFECTO),
         "tarjetas": st.session_state["tarjetas"],
         "gastos": st.session_state["gastos"],
         "ingresos": st.session_state["ingresos"],
@@ -425,6 +445,8 @@ if "autenticado" not in st.session_state:
     st.session_state["autenticado"] = False
 if "usuario_correo" not in st.session_state:
     st.session_state["usuario_correo"] = ""
+if "zona_horaria" not in st.session_state:
+    st.session_state["zona_horaria"] = ZONA_DEFECTO
 
 if not st.session_state["autenticado"]:
     fondo_uri = cargar_fondo_inicio_uri()
@@ -595,6 +617,7 @@ if not st.session_state["autenticado"]:
                     st.session_state["ingreso_base"] = datos_u["ingreso_base"]
                     st.session_state["porcentaje_gasto"] = datos_u["porcentaje_gasto"]
                     st.session_state["extras_al_ahorro"] = datos_u["extras_al_ahorro"]
+                    st.session_state["zona_horaria"] = datos_u["zona_horaria"]
                     st.session_state["tarjetas"] = datos_u["tarjetas"]
                     st.session_state["gastos"] = datos_u["gastos"]
                     st.session_state["ingresos"] = datos_u["ingresos"]
@@ -627,6 +650,7 @@ if not st.session_state["autenticado"]:
                     st.session_state["ingreso_base"] = 300.0
                     st.session_state["porcentaje_gasto"] = 80.0
                     st.session_state["extras_al_ahorro"] = True
+                    st.session_state["zona_horaria"] = ZONA_DEFECTO
                     st.session_state["tarjetas"] = tarjetas_por_defecto()
                     st.session_state["gastos"] = []
                     st.session_state["ingresos"] = []
@@ -1342,6 +1366,7 @@ if "datos_cargados" not in st.session_state:
     st.session_state["ingreso_base"] = datos_ini["ingreso_base"]
     st.session_state["porcentaje_gasto"] = datos_ini["porcentaje_gasto"]
     st.session_state["extras_al_ahorro"] = datos_ini["extras_al_ahorro"]
+    st.session_state["zona_horaria"] = datos_ini["zona_horaria"]
     st.session_state["tarjetas"] = datos_ini["tarjetas"]
     st.session_state["gastos"] = datos_ini["gastos"]
     st.session_state["ingresos"] = datos_ini["ingresos"]
@@ -1403,7 +1428,11 @@ st.markdown(
         border-right: 1px solid #e2e8f0 !important;
     }
 
-    section[data-testid="stSidebar"] * {
+    section[data-testid="stSidebar"] label,
+    section[data-testid="stSidebar"] p,
+    section[data-testid="stSidebar"] h1,
+    section[data-testid="stSidebar"] h2,
+    section[data-testid="stSidebar"] h3 {
         color: #0f172a !important;
     }
 
@@ -1445,16 +1474,25 @@ st.markdown(
         margin-bottom: 1rem;
     }
 
-    /* Textos, etiquetas y métricas sobre blanco */
+    /* Textos y etiquetas sobre blanco (excluyendo deltas de métricas y botones) */
     .stApp label,
-    .stApp p,
-    .stApp span,
     .stApp h1,
     .stApp h2,
     .stApp h3,
+    .stApp [data-testid="stMarkdownContainer"] p,
+    .stApp [data-testid="stMarkdownContainer"] span,
     div[data-testid="stMetricLabel"] p,
+    div[data-testid="stMetricLabel"] span,
     div[data-testid="stMetricValue"] div {
         color: #0f172a !important;
+    }
+
+    /* Mantener contraste claro en deltas de métricas */
+    div[data-testid="stMetricDelta"],
+    div[data-testid="stMetricDelta"] *,
+    div[data-testid="stMetricDelta"] svg {
+        color: #dcfce7 !important;
+        fill: #dcfce7 !important;
     }
 
     div[data-testid="stMetric"] {
@@ -1476,30 +1514,49 @@ st.markdown(
         border-radius: 8px !important;
     }
 
+    /* Placeholders en gris legible */
+    .stApp input::placeholder,
+    .stApp textarea::placeholder {
+        color: #64748b !important;
+        opacity: 1 !important;
+        -webkit-text-fill-color: #64748b !important;
+    }
+
+    .stApp input::-webkit-input-placeholder,
+    .stApp textarea::-webkit-input-placeholder {
+        color: #64748b !important;
+        opacity: 1 !important;
+        -webkit-text-fill-color: #64748b !important;
+    }
+
     .stApp input:focus,
     .stApp textarea:focus {
         border-color: #0f172a !important;
         box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.08) !important;
     }
 
-    /* Botones minimalistas sobre blanco */
+    /* Botones primarios (oscuro con texto blanco) */
+    .stApp button[kind="primary"],
+    .stApp button[kind="primary"] * {
+        color: #ffffff !important;
+    }
     .stApp button[kind="primary"] {
         background-color: #0f172a !important;
-        color: #ffffff !important;
         border: 1px solid #0f172a !important;
         border-radius: 8px !important;
         font-weight: 500 !important;
     }
 
-    .stApp button[kind="primary"] p,
-    .stApp button[kind="primary"] span {
-        color: #ffffff !important;
+    /* Botones secundarios y de descarga (blanco con texto oscuro) */
+    .stApp button[kind="secondary"],
+    .stApp button[kind="secondary"] *,
+    div[data-testid="stDownloadButton"] button,
+    div[data-testid="stDownloadButton"] button * {
+        color: #0f172a !important;
     }
-
     .stApp button[kind="secondary"],
     div[data-testid="stDownloadButton"] button {
         background-color: #ffffff !important;
-        color: #0f172a !important;
         border: 1px solid #cbd5e1 !important;
         border-radius: 8px !important;
         font-weight: 500 !important;
@@ -1599,9 +1656,24 @@ st.markdown(
 
 
 # ---------------------------------------------------------
-# SELECTOR RÁPIDO DE PERÍODO + BARRA LATERAL (SIN LOGOS)
+# SELECTOR DE ZONA HORARIA + PERÍODO + BARRA LATERAL
 # ---------------------------------------------------------
+zona_actual_str = st.session_state.get("zona_horaria", ZONA_DEFECTO)
+if zona_actual_str not in ZONAS_HORARIAS_DISPONIBLES:
+    zona_actual_str = ZONA_DEFECTO
+
+zona_elegida = st.sidebar.selectbox(
+    "Zona horaria:",
+    ZONAS_HORARIAS_DISPONIBLES,
+    index=ZONAS_HORARIAS_DISPONIBLES.index(zona_actual_str),
+    key="sb_zona_horaria",
+)
+if zona_elegida != st.session_state.get("zona_horaria"):
+    st.session_state["zona_horaria"] = zona_elegida
+    guardar_datos()
+
 fecha_hoy = hoy_local()
+hora_actual_str = datetime.now(obtener_zona_local()).strftime("%H:%M")
 meses = [
     "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
     "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
@@ -1632,7 +1704,7 @@ mes_nombre = meses[mes_idx]
 
 st.sidebar.title(st.session_state["usuario"])
 st.sidebar.caption(st.session_state["usuario_correo"])
-st.sidebar.caption(f"Zona horaria: America/Guayaquil ({fecha_hoy.isoformat()})")
+st.sidebar.caption(f"Zona: {zona_elegida} ({fecha_hoy.isoformat()} · {hora_actual_str})")
 st.sidebar.markdown("---")
 
 usuario_in = st.sidebar.text_input("Nombre visible:", value=st.session_state["usuario"])
@@ -1683,6 +1755,7 @@ json_backup = json.dumps(
         "ingreso_base": st.session_state["ingreso_base"],
         "porcentaje_gasto": st.session_state["porcentaje_gasto"],
         "extras_al_ahorro": st.session_state["extras_al_ahorro"],
+        "zona_horaria": st.session_state.get("zona_horaria", ZONA_DEFECTO),
         "tarjetas": st.session_state["tarjetas"],
         "gastos": st.session_state["gastos"],
         "ingresos": st.session_state["ingresos"],
@@ -1706,6 +1779,8 @@ if archivo_subido is not None:
         st.session_state["ingreso_base"] = float(datos_rest.get("ingreso_base", 300.0))
         st.session_state["porcentaje_gasto"] = float(datos_rest.get("porcentaje_gasto", 80.0))
         st.session_state["extras_al_ahorro"] = bool(datos_rest.get("extras_al_ahorro", True))
+        if datos_rest.get("zona_horaria") in ZONAS_HORARIAS_DISPONIBLES:
+            st.session_state["zona_horaria"] = datos_rest["zona_horaria"]
         if isinstance(datos_rest.get("tarjetas"), list):
             st.session_state["tarjetas"] = datos_rest["tarjetas"]
         st.session_state["gastos"] = datos_rest.get("gastos", [])
@@ -2199,7 +2274,7 @@ with tab_gasto:
             )
 
             nuevo_gasto = {
-                "id": int(datetime.now(ZONA_LOCAL).timestamp() * 1000),
+                "id": int(datetime.now(obtener_zona_local()).timestamp() * 1000),
                 "Mes": mes_nombre,
                 "Año": int(anio_sel),
                 "fecha_inicio": date(int(anio_sel), mes_numero, 1).strftime("%Y-%m-%d") if proyectar_meses else "",
@@ -2241,7 +2316,7 @@ with tab_ingreso:
             st.error("Ingresa una fuente y un monto mayor a $0.00.")
         else:
             nuevo_ing = {
-                "id": int(datetime.now(ZONA_LOCAL).timestamp() * 1000),
+                "id": int(datetime.now(obtener_zona_local()).timestamp() * 1000),
                 "Mes": mes_nombre,
                 "Año": int(anio_sel),
                 "Fuente": fuente.strip(),
@@ -2304,7 +2379,7 @@ with tab_prestamos:
             abonado_real = p_monto_tot if p_pagado_chk else min(float(p_monto_pagado), float(p_monto_tot))
             esta_pagado = bool(p_pagado_chk or abonado_real >= p_monto_tot)
             nuevo_prestamo = {
-                "id": int(datetime.now(ZONA_LOCAL).timestamp() * 1000),
+                "id": int(datetime.now(obtener_zona_local()).timestamp() * 1000),
                 "Tipo": p_tipo,
                 "Persona": p_persona.strip(),
                 "Monto_Total": round(float(p_monto_tot), 2),
