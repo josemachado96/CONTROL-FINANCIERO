@@ -1991,11 +1991,14 @@ with tab_prestamos:
             )
         st.dataframe(pd.DataFrame(filas_p_vis), use_container_width=True, hide_index=True)
 
-        mapa_p = {
-            f"#{idx + 1} | {pr['Tipo']} | {pr['Persona']} | Total: ${pr['Monto_Total']:.2f} | "
-            f"{'Pagado' if pr.get('Pagado') else f'Pendiente: ${max(0.0, pr[\'Monto_Total\'] - pr.get(\'Monto_Pagado\', 0)):.2f}'}": pr["id"]
-            for idx, pr in enumerate(st.session_state["prestamos"])
-        }
+        mapa_p = {}
+        for idx, pr in enumerate(st.session_state["prestamos"]):
+            m_tot = float(pr.get("Monto_Total", 0.0))
+            m_pag = float(pr.get("Monto_Pagado", 0.0))
+            m_pen = max(0.0, m_tot - m_pag)
+            estado_txt = "Pagado" if (pr.get("Pagado") or m_pen <= 0.009) else f"Pendiente: ${m_pen:.2f}"
+            etiqueta = f"#{idx + 1} | {pr.get('Tipo', '')} | {pr.get('Persona', '')} | Total: ${m_tot:.2f} | {estado_txt}"
+            mapa_p[etiqueta] = pr["id"]
         sel_p_lbl = st.selectbox("Actualizar abono, estado o eliminar préstamo:", list(mapa_p.keys()), key="sel_edit_p")
         id_p = mapa_p[sel_p_lbl]
         pos_p = next((i for i, item in enumerate(st.session_state["prestamos"]) if item["id"] == id_p), None)
