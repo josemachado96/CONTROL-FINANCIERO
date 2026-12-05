@@ -34,8 +34,7 @@ except Exception:
     firestore = None
 
 st.set_page_config(
-    page_title="FinanzaPro — Control Financiero con Capu 🐱",
-    page_icon="🐱",
+    page_title="FinanzaPro — Control Financiero",
     layout="wide",
     initial_sidebar_state="collapsed",
 )
@@ -341,12 +340,12 @@ def inyectar_pwa_movil():
             break
 
     manifest = {
-        "name": "FinanzaPro — Control con Capu",
+        "name": "FinanzaPro — Control Financiero",
         "short_name": "FinanzaPro",
         "start_url": "/",
         "display": "standalone",
-        "background_color": "#0d1c32",
-        "theme_color": "#0d1c32",
+        "background_color": "#ffffff",
+        "theme_color": "#ffffff",
         "orientation": "portrait",
     }
     if icono_b64:
@@ -379,7 +378,7 @@ def inyectar_pwa_movil():
 
                 const metaTheme = doc.createElement('meta');
                 metaTheme.name = 'theme-color';
-                metaTheme.content = '#0d1c32';
+                metaTheme.content = '#ffffff';
                 doc.head.appendChild(metaTheme);
 
                 const metaCap = doc.createElement('meta');
@@ -550,10 +549,10 @@ if not st.session_state["autenticado"]:
         </style>
 
         <div class="capu-topbar">
-            <div class="capu-topbar-brand">🐱 <span>FINANZAPRO · CAPU</span></div>
+            <div class="capu-topbar-brand"><span>FINANZAPRO · CAPU</span></div>
             <div class="capu-topbar-links">
-                <span>Topes & Ahorro</span>
-                <span>Tarjetas & Cuotas</span>
+                <span>Topes y Ahorro</span>
+                <span>Tarjetas y Cuotas</span>
                 <span>Impuestos</span>
                 <span>Préstamos</span>
             </div>
@@ -572,7 +571,7 @@ if not st.session_state["autenticado"]:
 
     _, col_auth, _ = st.columns([1, 1.55, 1])
     with col_auth:
-        tab_login, tab_registro = st.tabs(["🔑 Iniciar Sesión", "📝 Crear Cuenta"])
+        tab_login, tab_registro = st.tabs(["Iniciar Sesión", "Crear Cuenta"])
         usuarios_db = cargar_usuarios()
 
         with tab_login:
@@ -634,11 +633,11 @@ if not st.session_state["autenticado"]:
                     st.session_state["prestamos"] = []
                     st.session_state["datos_cargados"] = True
                     guardar_datos()
-                    st.success("¡Cuenta creada! Cargando tu panel...")
+                    st.success("Cuenta creada. Cargando tu panel...")
                     st.rerun()
 
         st.markdown(
-            '<div class="capu-install-note">💡 <b>Instalar como App:</b> Abre en Chrome (Android) o Safari (iPhone) y elige <b>Agregar a pantalla de inicio</b>.</div>',
+            '<div class="capu-install-note"><b>Instalar como App:</b> Abre en Chrome (Android) o Safari (iPhone) y elige <b>Agregar a pantalla de inicio</b>.</div>',
             unsafe_allow_html=True,
         )
 
@@ -646,7 +645,7 @@ if not st.session_state["autenticado"]:
 
 
 # ---------------------------------------------------------
-# GESTOS, IMÁGENES/GIFS, DICTADO SPEECH-TO-TEXT Y BURBUJA DE CAPU
+# GESTOS, IMÁGENES/GIFS, DESGLOSE IA Y BURBUJA DE CAPU
 # ---------------------------------------------------------
 RUTAS_GESTOS_CAPU = {
     "caminando": [
@@ -882,16 +881,16 @@ def interpretar_dictado_gasto(frase: str, tarjetas_lista: list, meses_lista: lis
         norm,
     )
     concepto_limpio = re.sub(r"\d+(?:[.,]\d{1,2})?", " ", concepto_limpio)
-    concepto_limpio = " ".join(concepto_limpio.split()).title() or "Compra por voz"
+    concepto_limpio = " ".join(concepto_limpio.split()).title() or "Compra registrada"
 
     api_key = obtener_api_key_gemini()
     if genai and types and api_key and texto:
         nombres_t = [t.get("nombre", "") for t in tarjetas_lista]
         prompt = (
-            f"Texto dictado por voz (Speech-to-Text): '{texto}'\n"
+            f"Texto de compra escrito por el usuario: '{texto}'\n"
             f"Tarjetas disponibles: {nombres_t}\n"
             f"Meses válidos: {meses_lista}\n"
-            "Desglosa el dictado para rellenar el formulario de gastos y devuelve ÚNICAMENTE JSON válido con estas claves:\n"
+            "Desglosa el texto para rellenar el formulario de gastos y devuelve ÚNICAMENTE JSON válido con estas claves:\n"
             '{"concepto": "texto limpio del lugar o producto", "monto": 0.0, "cuotas": 1, '
             '"es_recurrente": false, "tarjeta_o_medio": "nombre exacto de tarjeta o Efectivo", '
             '"iva": "Sin IVA / Exento | Ya incluye IVA | Sumar IVA (15%)"}'
@@ -934,63 +933,6 @@ def interpretar_dictado_gasto(frase: str, tarjetas_lista: list, meses_lista: lis
         "medio_pago": medio_elegido,
         "iva": iva_sugerido,
     }
-
-
-def componente_voz_capu_gasto():
-    html_voz = """
-    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:2px 0 4px 0;font-family:-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',Roboto,sans-serif;">
-      <button type="button" id="btn-voz-gasto"
-        style="padding:9px 18px;border-radius:8px;border:1px solid #0f172a;background:#ffffff;color:#0f172a;font-weight:500;font-size:13.5px;cursor:pointer;transition:all 0.2s ease;">
-        Dictar por voz
-      </button>
-      <span id="estado-voz-gasto" style="font-size:12.5px;color:#64748b;"></span>
-    </div>
-    <script>
-      const btn = document.getElementById("btn-voz-gasto");
-      const estado = document.getElementById("estado-voz-gasto");
-      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-
-      btn.onmouseover = () => { if (!btn.disabled) btn.style.background = "#f8fafc"; };
-      btn.onmouseout = () => { if (!btn.disabled) btn.style.background = "#ffffff"; };
-
-      if (!SR) {
-        estado.textContent = "Este navegador no soporta dictado por voz; escribe la frase abajo y pulsa 'Desglosar con IA'.";
-        btn.disabled = true;
-        btn.style.opacity = "0.55";
-      } else {
-        btn.onclick = () => {
-          const rec = new SR();
-          rec.lang = "es-EC";
-          rec.interimResults = false;
-          rec.maxAlternatives = 1;
-          btn.disabled = true;
-          btn.textContent = "Escuchando...";
-          estado.textContent = "Habla ahora (ej. 'Compré en Supermaxi 45 dólares a 3 meses con Pacificard')...";
-          rec.start();
-
-          rec.onresult = (event) => {
-            const dicho = event.results[0][0].transcript;
-            estado.textContent = 'Texto capturado: "' + dicho + '". Enviando a Capu IA...';
-            const parentUrl = new URL(window.parent.location.href);
-            parentUrl.searchParams.set("voz_capu", dicho);
-            window.parent.location.href = parentUrl.toString();
-          };
-
-          rec.onerror = (e) => {
-            btn.disabled = false;
-            btn.textContent = "Dictar por voz";
-            estado.textContent = "No se pudo capturar voz (" + e.error + "). Revisa permiso de micrófono o escribe abajo.";
-          };
-
-          rec.onend = () => {
-            btn.disabled = false;
-            btn.textContent = "Dictar por voz";
-          };
-        };
-      }
-    </script>
-    """
-    components.html(html_voz, height=52)
 
 
 def calcular_avisos_y_cuotas_finales(gastos_lista: list, tarjetas_lista: list, meses_lista: list, hoy: date):
@@ -1060,15 +1002,18 @@ def mostrar_capu_burbuja(mensaje: str, gesto: str = "caminando"):
         display: flex;
         align-items: center;
         gap: 14px;
-        padding: 12px 14px;
-        background: linear-gradient(135deg, #fffbeb 0%, #f8fafc 100%);
-        border: 1.5px solid #cbd5e1;
-        border-radius: 14px;
+        padding: 14px 16px;
+        background: rgba(255, 255, 255, 0.82);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border: 1px solid #e2e8f0;
+        border-radius: 16px;
+        box-shadow: 0 4px 18px rgba(15, 23, 42, 0.05);
         overflow: hidden;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
       }}
       .capu-carril {{
-        width: 115px;
+        width: 110px;
         flex-shrink: 0;
         display: flex;
         align-items: center;
@@ -1077,46 +1022,48 @@ def mostrar_capu_burbuja(mensaje: str, gesto: str = "caminando"):
         animation: {anim_css};
       }}
       .capu-foto {{
-        width: 72px;
-        height: 72px;
+        width: 68px;
+        height: 68px;
         border-radius: 50%;
         object-fit: cover;
-        border: 3px solid {color_gesto};
-        background: #fef3c7;
+        border: 2.5px solid {color_gesto};
+        background: #f8fafc;
         display: flex;
         align-items: center;
         justify-content: center;
-        font-size: 38px;
-        box-shadow: 0 4px 10px rgba(15, 23, 42, 0.12);
+        font-size: 26px;
+        font-weight: 700;
+        color: #0f172a;
+        box-shadow: 0 4px 10px rgba(15, 23, 42, 0.08);
       }}
       .capu-burbuja {{
         position: relative;
         flex: 1;
         min-width: 0;
         background: #ffffff;
-        border: 2px solid #0f172a;
+        border: 1px solid #cbd5e1;
         border-radius: 14px;
-        padding: 10px 14px;
+        padding: 11px 15px;
         color: #0f172a;
         font-size: 14px;
-        line-height: 1.4;
-        box-shadow: 0 3px 10px rgba(15, 23, 42, 0.08);
+        line-height: 1.45;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
       }}
       .capu-burbuja::before {{
         content: "";
         position: absolute;
-        left: -11px;
+        left: -10px;
         top: 18px;
-        border-width: 7px 11px 7px 0;
+        border-width: 7px 10px 7px 0;
         border-style: solid;
-        border-color: transparent #0f172a transparent transparent;
+        border-color: transparent #cbd5e1 transparent transparent;
       }}
       .capu-badge {{
         display: inline-block;
         font-size: 10px;
         font-weight: 700;
         text-transform: uppercase;
-        letter-spacing: 0.05em;
+        letter-spacing: 0.06em;
         color: {color_gesto};
         margin-bottom: 3px;
       }}
@@ -1131,9 +1078,8 @@ def mostrar_capu_burbuja(mensaje: str, gesto: str = "caminando"):
           width: 100%;
         }}
         .capu-foto {{
-          width: 60px;
-          height: 60px;
-          font-size: 32px;
+          width: 58px;
+          height: 58px;
         }}
         .capu-burbuja {{
           width: 100%;
@@ -1166,11 +1112,11 @@ def mostrar_capu_burbuja(mensaje: str, gesto: str = "caminando"):
     <div class="capu-escenario">
       <div class="capu-carril">
         <div class="capu-movil">
-          {f'<img class="capu-foto" src="{img_uri}" alt="Capu {gesto}"/>' if img_uri else '<div class="capu-foto">🐱</div>'}
+          {f'<img class="capu-foto" src="{img_uri}" alt="Capu {gesto}"/>' if img_uri else '<div class="capu-foto">FP</div>'}
         </div>
       </div>
       <div class="capu-burbuja">
-        <div class="capu-badge">Capu • {gesto}</div>
+        <div class="capu-badge">Asistente Capu · {gesto}</div>
         <div id="capu-texto-animado"></div>
       </div>
     </div>
@@ -1415,29 +1361,245 @@ for k, v in {
     if k not in st.session_state:
         st.session_state[k] = v
 
-if "voz_capu" in st.query_params:
-    texto_q = str(st.query_params.get("voz_capu", "")).strip()
-    del st.query_params["voz_capu"]
-    if texto_q:
-        st.session_state["voz_frase_input"] = texto_q
-        st.session_state["borrador_voz"] = interpretar_dictado_gasto(
-            texto_q,
-            st.session_state["tarjetas"],
-            [
-                "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
-                "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
-            ],
-        )
-        b_tmp = st.session_state["borrador_voz"]
-        st.session_state["g_concepto"] = b_tmp["concepto"]
-        st.session_state["g_monto"] = float(b_tmp["monto"])
-        st.session_state["g_ctot"] = int(b_tmp["cuotas"])
-        st.session_state["g_medio"] = b_tmp["medio_pago"]
-        st.session_state["g_iva"] = b_tmp.get("iva", "Sin IVA / Exento")
+
+# ---------------------------------------------------------
+# TEMA GLOBAL BLANCO PROFESIONAL + TÍTULOS SOMBREADOS TRANSLÚCIDOS
+# ---------------------------------------------------------
+st.markdown(
+    """
+    <style>
+    @keyframes slideUpPanel {
+        0% {
+            opacity: 0;
+            transform: translateY(20px);
+        }
+        100% {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+
+    html {
+        scroll-behavior: smooth;
+    }
+
+    /* Fondo blanco limpio en todo el sistema */
+    header[data-testid="stHeader"] {
+        background-color: rgba(255, 255, 255, 0.85) !important;
+        backdrop-filter: blur(10px) !important;
+        -webkit-backdrop-filter: blur(10px) !important;
+        border-bottom: 1px solid #f1f5f9 !important;
+    }
+
+    .stApp,
+    [data-testid="stAppViewContainer"],
+    [data-testid="stMain"] {
+        background-color: #ffffff !important;
+        color: #0f172a !important;
+    }
+
+    section[data-testid="stSidebar"] {
+        background-color: #f8fafc !important;
+        border-right: 1px solid #e2e8f0 !important;
+    }
+
+    section[data-testid="stSidebar"] * {
+        color: #0f172a !important;
+    }
+
+    /* Cuadros de título sombreados translúcidos (glass sutil) */
+    .fp-glass-header {
+        background: rgba(255, 255, 255, 0.78);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border: 1px solid #e2e8f0;
+        border-radius: 14px;
+        padding: 1.05rem 1.4rem;
+        box-shadow: 0 4px 18px rgba(15, 23, 42, 0.05);
+        margin-bottom: 0.95rem;
+    }
+
+    .fp-glass-title {
+        font-size: 1.38rem;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+        color: #0f172a;
+        margin: 0 0 0.2rem 0;
+    }
+
+    .fp-glass-subtitle {
+        font-size: 0.86rem;
+        color: #64748b;
+        margin: 0;
+    }
+
+    /* Barra superior de período con cuadro sombreado translúcido */
+    div[data-testid="stHorizontalBlock"]:first-of-type {
+        background: rgba(255, 255, 255, 0.80);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border: 1px solid #e2e8f0;
+        border-radius: 14px;
+        padding: 0.9rem 1.2rem 1.05rem 1.2rem;
+        box-shadow: 0 4px 18px rgba(15, 23, 42, 0.05);
+        margin-bottom: 1rem;
+    }
+
+    /* Textos, etiquetas y métricas sobre blanco */
+    .stApp label,
+    .stApp p,
+    .stApp span,
+    .stApp h1,
+    .stApp h2,
+    .stApp h3,
+    div[data-testid="stMetricLabel"] p,
+    div[data-testid="stMetricValue"] div {
+        color: #0f172a !important;
+    }
+
+    div[data-testid="stMetric"] {
+        background: rgba(255, 255, 255, 0.85) !important;
+        backdrop-filter: blur(10px) !important;
+        border: 1px solid #e2e8f0 !important;
+        border-radius: 12px !important;
+        padding: 0.9rem 1rem !important;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04) !important;
+    }
+
+    /* Inputs y selectores limpios en blanco */
+    .stApp input,
+    .stApp textarea,
+    .stApp div[data-baseweb="select"] > div {
+        background-color: #ffffff !important;
+        color: #0f172a !important;
+        border: 1px solid #cbd5e1 !important;
+        border-radius: 8px !important;
+    }
+
+    .stApp input:focus,
+    .stApp textarea:focus {
+        border-color: #0f172a !important;
+        box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.08) !important;
+    }
+
+    /* Botones minimalistas sobre blanco */
+    .stApp button[kind="primary"] {
+        background-color: #0f172a !important;
+        color: #ffffff !important;
+        border: 1px solid #0f172a !important;
+        border-radius: 8px !important;
+        font-weight: 500 !important;
+    }
+
+    .stApp button[kind="primary"] p,
+    .stApp button[kind="primary"] span {
+        color: #ffffff !important;
+    }
+
+    .stApp button[kind="secondary"],
+    div[data-testid="stDownloadButton"] button {
+        background-color: #ffffff !important;
+        color: #0f172a !important;
+        border: 1px solid #cbd5e1 !important;
+        border-radius: 8px !important;
+        font-weight: 500 !important;
+    }
+
+    .stApp button[kind="secondary"]:hover,
+    div[data-testid="stDownloadButton"] button:hover {
+        background-color: #f8fafc !important;
+        border-color: #0f172a !important;
+    }
+
+    /* Contenedor blanco editorial para las pestañas inferiores */
+    div[data-testid="stTabs"] {
+        background: rgba(255, 255, 255, 0.92) !important;
+        backdrop-filter: blur(12px) !important;
+        border: 1px solid #e2e8f0 !important;
+        border-radius: 16px !important;
+        padding: 1.5rem 1.75rem 1.85rem 1.75rem !important;
+        box-shadow: 0 4px 18px rgba(15, 23, 42, 0.05) !important;
+        margin-top: 0.75rem !important;
+    }
+
+    div[data-testid="stTabs"] div[role="tablist"] {
+        border-bottom: 1px solid #e2e8f0 !important;
+        gap: 1.75rem !important;
+        padding-bottom: 0 !important;
+    }
+
+    div[data-testid="stTabs"] button[role="tab"] {
+        background: transparent !important;
+        color: #64748b !important;
+        font-weight: 500 !important;
+        font-size: 0.96rem !important;
+        padding: 0.75rem 0.15rem !important;
+        border-bottom: 2px solid transparent !important;
+    }
+
+    div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] {
+        color: #0f172a !important;
+        font-weight: 600 !important;
+        border-bottom: 2px solid #0f172a !important;
+    }
+
+    div[data-testid="stTabs"] div[data-baseweb="tab-highlight"] {
+        background-color: #0f172a !important;
+        height: 2px !important;
+    }
+
+    div[data-testid="stTabs"] div[role="tabpanel"] {
+        padding-top: 1.35rem !important;
+        animation: slideUpPanel 0.42s cubic-bezier(0.22, 1, 0.36, 1) both !important;
+    }
+
+    /* Lista con desplazamiento elegante */
+    .fp-scroll-list {
+        max-height: 190px;
+        overflow-y: auto;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        background-color: #f8fafc;
+        padding: 8px 12px;
+        margin-bottom: 12px;
+    }
+
+    .fp-scroll-list::-webkit-scrollbar {
+        width: 6px;
+    }
+
+    .fp-scroll-list::-webkit-scrollbar-thumb {
+        background-color: #cbd5e1;
+        border-radius: 999px;
+    }
+
+    .fp-scroll-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 6px;
+        border-bottom: 1px solid #e2e8f0;
+        font-size: 0.85rem;
+        color: #0f172a;
+    }
+
+    .fp-scroll-row:last-child {
+        border-bottom: none;
+    }
+
+    .fp-scroll-meta {
+        font-size: 0.78rem;
+        color: #64748b;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
 
 # ---------------------------------------------------------
-# SELECTOR RÁPIDO DE PERÍODO + BARRA LATERAL
+# SELECTOR RÁPIDO DE PERÍODO + BARRA LATERAL (SIN LOGOS)
 # ---------------------------------------------------------
 fecha_hoy = hoy_local()
 meses = [
@@ -1450,17 +1612,17 @@ idx_anio_def = anios_disp.index(fecha_hoy.year) if fecha_hoy.year in anios_disp 
 top_c1, top_c2, top_c3 = st.columns([2, 1.3, 1.2])
 with top_c1:
     mes_idx = st.selectbox(
-        "📅 Mes:",
+        "Mes:",
         list(range(12)),
         index=fecha_hoy.month - 1,
         format_func=lambda i: meses[i],
         key="mes_principal_movil",
     )
 with top_c2:
-    anio_sel = st.selectbox("📆 Año:", anios_disp, index=idx_anio_def, key="anio_principal_movil")
+    anio_sel = st.selectbox("Año:", anios_disp, index=idx_anio_def, key="anio_principal_movil")
 with top_c3:
     st.write("")
-    if st.button("🚪 Salir", use_container_width=True):
+    if st.button("Salir", use_container_width=True):
         st.session_state["autenticado"] = False
         st.session_state["usuario_correo"] = ""
         st.rerun()
@@ -1468,7 +1630,7 @@ with top_c3:
 mes_numero = mes_idx + 1
 mes_nombre = meses[mes_idx]
 
-st.sidebar.title(f"👤 {st.session_state['usuario']}")
+st.sidebar.title(st.session_state["usuario"])
 st.sidebar.caption(st.session_state["usuario_correo"])
 st.sidebar.caption(f"Zona horaria: America/Guayaquil ({fecha_hoy.isoformat()})")
 st.sidebar.markdown("---")
@@ -1514,7 +1676,7 @@ st.sidebar.caption(f"Tope gasto quincenal: **${limite_gasto_quincenal:,.2f}**")
 st.sidebar.caption(f"Ahorro base mensual: **${ahorro_base_mensual:,.2f}**")
 
 st.sidebar.markdown("---")
-st.sidebar.subheader("💾 Respaldo de Datos")
+st.sidebar.subheader("Respaldo de Datos")
 json_backup = json.dumps(
     {
         "usuario": st.session_state["usuario"],
@@ -1530,13 +1692,13 @@ json_backup = json.dumps(
     indent=4,
 )
 st.sidebar.download_button(
-    "📥 Descargar Respaldo (.json)",
+    "Descargar Respaldo (.json)",
     data=json_backup,
     file_name=f"respaldo_finanzas_{mes_nombre.lower()}_{anio_sel}.json",
     mime="application/json",
     use_container_width=True,
 )
-archivo_subido = st.sidebar.file_uploader("📤 Restaurar desde .json", type=["json"])
+archivo_subido = st.sidebar.file_uploader("Restaurar desde .json", type=["json"])
 if archivo_subido is not None:
     try:
         datos_rest = json.load(archivo_subido)
@@ -1550,7 +1712,7 @@ if archivo_subido is not None:
         st.session_state["ingresos"] = datos_rest.get("ingresos", [])
         st.session_state["prestamos"] = datos_rest.get("prestamos", [])
         guardar_datos()
-        st.sidebar.success("¡Datos restaurados!")
+        st.sidebar.success("Datos restaurados.")
         st.rerun()
     except Exception:
         st.sidebar.error("Archivo JSON inválido.")
@@ -1730,7 +1892,7 @@ contexto_mes = {
 # 1. ASISTENTE CAPU + AVISOS DE 5 DÍAS + CUOTA FINAL + GEMINI
 # ---------------------------------------------------------
 if avisos_5d:
-    st.warning("🔔 **Capu te avisa (próximos 5 días):** " + " | ".join(avisos_5d))
+    st.warning("**Aviso de vencimientos (próximos 5 días):** " + " | ".join(avisos_5d))
 
 if st.session_state["respuesta_capu"]:
     mensaje_burbuja = st.session_state["respuesta_capu"]
@@ -1766,7 +1928,7 @@ gesto_activo = resolver_gesto_capu(
 mostrar_capu_burbuja(mensaje_burbuja, gesto_activo)
 
 if cuotas_finales_info:
-    with st.expander("📌 Progreso y cuota final de tus compras diferidas / recurrentes"):
+    with st.expander("Progreso y cuota final de compras diferidas / recurrentes"):
         for item_c in cuotas_finales_info:
             st.markdown(f"- {item_c}")
 
@@ -1774,15 +1936,15 @@ with st.form("form_pregunta_capu", clear_on_submit=False):
     col_p1, col_p2, col_p3 = st.columns([4, 1, 1])
     with col_p1:
         pregunta_in = st.text_input(
-            "Pregúntale a Capu:",
+            "Consulta al asistente:",
             value=st.session_state["consulta_capu"],
             placeholder="Ej. ¿Cómo van mis tarjetas? ¿Cuánto me deben en préstamos?",
             label_visibility="collapsed",
         )
     with col_p2:
-        btn_preguntar = st.form_submit_button("💬 Preguntar", type="primary", use_container_width=True)
+        btn_preguntar = st.form_submit_button("Preguntar", type="primary", use_container_width=True)
     with col_p3:
-        btn_limpiar_q = st.form_submit_button("🔄 Limpiar", use_container_width=True)
+        btn_limpiar_q = st.form_submit_button("Limpiar", use_container_width=True)
 
 if btn_preguntar:
     st.session_state["consulta_capu"] = pregunta_in.strip()
@@ -1850,213 +2012,19 @@ with k4:
 
 
 # ---------------------------------------------------------
-# ESTILO BLANCO ELEGANTE + DESLIZAMIENTO HACIA ARRIBA (SECCIONES 3 Y 4)
+# 3. GESTIÓN DE GASTOS (DESGLOSE IA), INGRESOS, PRÉSTAMOS Y TARJETAS
 # ---------------------------------------------------------
 st.markdown(
     """
-    <style>
-    @keyframes slideUpPanel {
-        0% {
-            opacity: 0;
-            transform: translateY(22px);
-        }
-        100% {
-            opacity: 1;
-            transform: translateY(0);
-        }
-    }
-
-    html {
-        scroll-behavior: smooth;
-    }
-
-    /* Contenedor blanco editorial para las pestañas inferiores */
-    div[data-testid="stTabs"] {
-        background-color: #ffffff !important;
-        border: 1px solid #e2e8f0 !important;
-        border-radius: 16px !important;
-        padding: 1.5rem 1.75rem 1.85rem 1.75rem !important;
-        box-shadow: 0 2px 12px rgba(15, 23, 42, 0.04) !important;
-        margin-top: 0.75rem !important;
-    }
-
-    /* Barra de pestañas limpia sin subrayado rojo */
-    div[data-testid="stTabs"] div[role="tablist"] {
-        border-bottom: 1px solid #e2e8f0 !important;
-        gap: 1.75rem !important;
-        padding-bottom: 0 !important;
-    }
-
-    div[data-testid="stTabs"] button[role="tab"] {
-        background: transparent !important;
-        color: #64748b !important;
-        font-weight: 500 !important;
-        font-size: 0.96rem !important;
-        padding: 0.75rem 0.15rem !important;
-        border-bottom: 2px solid transparent !important;
-        transition: color 0.2s ease, border-color 0.2s ease !important;
-    }
-
-    div[data-testid="stTabs"] button[role="tab"]:hover {
-        color: #0f172a !important;
-    }
-
-    div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] {
-        color: #0f172a !important;
-        font-weight: 600 !important;
-        border-bottom: 2px solid #0f172a !important;
-    }
-
-    div[data-testid="stTabs"] div[data-baseweb="tab-highlight"] {
-        background-color: #0f172a !important;
-        height: 2px !important;
-    }
-
-    /* Panel con animación de deslizamiento hacia arriba */
-    div[data-testid="stTabs"] div[role="tabpanel"] {
-        padding-top: 1.35rem !important;
-        animation: slideUpPanel 0.42s cubic-bezier(0.22, 1, 0.36, 1) both !important;
-    }
-
-    div[data-testid="stTabs"] div[role="tabpanel"].fp-slide-up-active {
-        animation: slideUpPanel 0.42s cubic-bezier(0.22, 1, 0.36, 1) both !important;
-    }
-
-    /* Inputs y selects limpios sobre fondo blanco */
-    div[data-testid="stTabs"] label,
-    div[data-testid="stTabs"] p,
-    div[data-testid="stTabs"] span,
-    div[data-testid="stTabs"] h2,
-    div[data-testid="stTabs"] h3,
-    .fp-white-card label,
-    .fp-white-card p,
-    .fp-white-card span,
-    .fp-white-card h2,
-    .fp-white-card h3 {
-        color: #0f172a !important;
-    }
-
-    div[data-testid="stTabs"] input,
-    div[data-testid="stTabs"] div[data-baseweb="select"] > div,
-    .fp-white-card input,
-    .fp-white-card div[data-baseweb="select"] > div {
-        background-color: #ffffff !important;
-        color: #0f172a !important;
-        border: 1px solid #cbd5e1 !important;
-        border-radius: 8px !important;
-    }
-
-    div[data-testid="stTabs"] input:focus,
-    .fp-white-card input:focus {
-        border-color: #0f172a !important;
-        box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.08) !important;
-    }
-
-    /* Botones minimalistas sobre blanco */
-    div[data-testid="stTabs"] button[kind="primary"] {
-        background-color: #0f172a !important;
-        color: #ffffff !important;
-        border: 1px solid #0f172a !important;
-        border-radius: 8px !important;
-        font-weight: 500 !important;
-        transition: opacity 0.2s ease !important;
-    }
-
-    div[data-testid="stTabs"] button[kind="primary"]:hover {
-        opacity: 0.9 !important;
-    }
-
-    div[data-testid="stTabs"] button[kind="secondary"],
-    div[data-testid="stDownloadButton"] button {
-        background-color: #ffffff !important;
-        color: #0f172a !important;
-        border: 1px solid #cbd5e1 !important;
-        border-radius: 8px !important;
-        font-weight: 500 !important;
-        transition: background-color 0.2s ease, border-color 0.2s ease !important;
-    }
-
-    div[data-testid="stTabs"] button[kind="secondary"]:hover,
-    div[data-testid="stDownloadButton"] button:hover {
-        background-color: #f8fafc !important;
-        border-color: #0f172a !important;
-    }
-
-    /* Tarjeta blanca para Editar / Eliminar Registros y Exportar */
-    .fp-white-card {
-        background-color: #ffffff;
-        border: 1px solid #e2e8f0;
-        border-radius: 16px;
-        padding: 1.5rem 1.75rem;
-        box-shadow: 0 2px 12px rgba(15, 23, 42, 0.04);
-        margin-top: 1.25rem;
-        margin-bottom: 1rem;
-        animation: slideUpPanel 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
-    }
-
-    .fp-section-title {
-        font-size: 1.45rem;
-        font-weight: 500;
-        letter-spacing: -0.02em;
-        color: #0f172a;
-        margin: 0 0 0.25rem 0;
-    }
-
-    .fp-section-subtitle {
-        font-size: 0.88rem;
-        color: #64748b;
-        margin: 0 0 1rem 0;
-    }
-
-    /* Lista con desplazamiento elegante */
-    .fp-scroll-list {
-        max-height: 190px;
-        overflow-y: auto;
-        border: 1px solid #e2e8f0;
-        border-radius: 10px;
-        background-color: #f8fafc;
-        padding: 8px 12px;
-        margin-bottom: 12px;
-    }
-
-    .fp-scroll-list::-webkit-scrollbar {
-        width: 6px;
-    }
-
-    .fp-scroll-list::-webkit-scrollbar-thumb {
-        background-color: #cbd5e1;
-        border-radius: 999px;
-    }
-
-    .fp-scroll-row {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        gap: 10px;
-        padding: 8px 6px;
-        border-bottom: 1px solid #e2e8f0;
-        font-size: 0.85rem;
-        color: #0f172a;
-    }
-
-    .fp-scroll-row:last-child {
-        border-bottom: none;
-    }
-
-    .fp-scroll-meta {
-        font-size: 0.78rem;
-        color: #64748b;
-    }
-    </style>
+    <div id="seccion-operaciones" class="fp-glass-header" style="margin-top: 1.25rem;">
+        <h2 class="fp-glass-title">Gestión de Movimientos y Configuración</h2>
+        <p class="fp-glass-subtitle">
+            Registra gastos con desglose inteligente, ingresos, préstamos y parámetros de tarjetas.
+        </p>
+    </div>
     """,
     unsafe_allow_html=True,
 )
-
-
-# ---------------------------------------------------------
-# 3. GESTIÓN DE GASTOS (VOZ), INGRESOS, PRÉSTAMOS Y TARJETAS
-# ---------------------------------------------------------
-st.markdown('<div id="seccion-operaciones"></div>', unsafe_allow_html=True)
 
 tab_gasto, tab_ingreso, tab_prestamos, tab_tarjetas = st.tabs(
     [
@@ -2076,11 +2044,10 @@ medios_opciones = [
 ]
 
 with tab_gasto:
-    st.markdown("**Dictado por voz para que Capu rellene y desglose los campos**")
-    componente_voz_capu_gasto()
+    st.markdown("**Desglose inteligente con IA para rellenar los campos**")
 
     frase_voz = st.text_input(
-        "Texto dictado para que la IA desglose:",
+        "Describe tu compra para que la IA desglose:",
         key="voz_frase_input",
         placeholder="Ej. hoy hice una compra de 45 dolares en Supermaxi a 3 meses con Pacificard",
     )
@@ -2099,7 +2066,7 @@ with tab_gasto:
     borrador = st.session_state.get("borrador_voz")
     if borrador:
         st.info(
-            f"Capu desglosó: **{borrador['concepto']}** | **${borrador['monto']:.2f}** | "
+            f"Desglose sugerido: **{borrador['concepto']}** | **${borrador['monto']:.2f}** | "
             f"**{borrador['cuotas']} cuota(s)** | **{borrador['medio_pago']}** | **{borrador.get('iva', 'Sin IVA / Exento')}**. "
             "Verifica y guarda abajo:"
         )
@@ -2289,7 +2256,15 @@ with tab_ingreso:
             st.rerun()
 
 with tab_prestamos:
-    st.subheader("Control de Préstamos (Recibidos y Otorgados)")
+    st.markdown(
+        """
+        <div class="fp-glass-header">
+            <h3 class="fp-glass-title" style="font-size:1.12rem;">Control de Préstamos (Recibidos y Otorgados)</h3>
+            <p class="fp-glass-subtitle">Administra montos prestados, abonos parciales y saldos pendientes.</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
     cp1, cp2, cp3 = st.columns(3)
     with cp1:
         p_tipo = st.selectbox(
@@ -2420,7 +2395,15 @@ with tab_prestamos:
         st.caption("Aún no tienes préstamos registrados.")
 
 with tab_tarjetas:
-    st.subheader("Tarjetas de Crédito (Nombre, Corte, Pago y Máximo a Pagar)")
+    st.markdown(
+        """
+        <div class="fp-glass-header">
+            <h3 class="fp-glass-title" style="font-size:1.12rem;">Tarjetas de Crédito (Nombre, Corte, Pago y Máximo a Pagar)</h3>
+            <p class="fp-glass-subtitle">Define fechas de corte, vencimiento y límite máximo por tarjeta.</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
     num_t = st.number_input(
         "Cantidad de tarjetas configuradas:",
         min_value=1,
@@ -2473,9 +2456,9 @@ with tab_tarjetas:
 # ---------------------------------------------------------
 st.markdown(
     """
-    <div id="seccion-editar-exportar" class="fp-white-card">
-        <h2 class="fp-section-title">Editar / Eliminar Registros y Exportar</h2>
-        <p class="fp-section-subtitle">
+    <div id="seccion-editar-exportar" class="fp-glass-header" style="margin-top: 1.4rem;">
+        <h2 class="fp-glass-title">Editar / Eliminar Registros y Exportar</h2>
+        <p class="fp-glass-subtitle">
             Desplázate por tus movimientos registrados para actualizarlos, eliminarlos o descargar tus reportes.
         </p>
     </div>
