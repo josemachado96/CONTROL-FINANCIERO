@@ -1993,7 +1993,7 @@ with tab_prestamos:
 
         mapa_p = {
             f"#{idx + 1} | {pr['Tipo']} | {pr['Persona']} | Total: ${pr['Monto_Total']:.2f} | "
-            f"{'Pagado' if pr.get('Pagado') else f'Pendiente: ${max(0.0, pr[\"Monto_Total\"] - pr.get(\"Monto_Pagado\", 0)):.2f}'}": pr["id"]
+            f"{'Pagado' if pr.get('Pagado') else f'Pendiente: ${max(0.0, pr[\'Monto_Total\'] - pr.get(\'Monto_Pagado\', 0)):.2f}'}": pr["id"]
             for idx, pr in enumerate(st.session_state["prestamos"])
         }
         sel_p_lbl = st.selectbox("Actualizar abono, estado o eliminar préstamo:", list(mapa_p.keys()), key="sel_edit_p")
