@@ -1388,7 +1388,7 @@ for k, v in {
 
 
 # ---------------------------------------------------------
-# TEMA GLOBAL BLANCO PROFESIONAL + TÍTULOS SOMBREADOS TRANSLÚCIDOS
+# TEMA GLOBAL BLANCO PROFESIONAL + CONTRASTE BLANCO EN RECUADROS OSCUROS
 # ---------------------------------------------------------
 st.markdown(
     """
@@ -1474,25 +1474,71 @@ st.markdown(
         margin-bottom: 1rem;
     }
 
-    /* Textos y etiquetas sobre blanco (excluyendo deltas de métricas y botones) */
+    /* Textos y etiquetas generales sobre fondo blanco */
     .stApp label,
     .stApp h1,
     .stApp h2,
     .stApp h3,
-    .stApp [data-testid="stMarkdownContainer"] p,
-    .stApp [data-testid="stMarkdownContainer"] span,
     div[data-testid="stMetricLabel"] p,
     div[data-testid="stMetricLabel"] span,
     div[data-testid="stMetricValue"] div {
         color: #0f172a !important;
     }
 
-    /* Mantener contraste claro en deltas de métricas */
+    /* ----------------------------------------------------------
+       CONTRASTE BLANCO OBLIGATORIO EN RECUADROS OSCUROS / NEGROS
+       ---------------------------------------------------------- */
+
+    /* 1. Píldoras oscuras en los KPIs (Quincenal, Extras, SOLCA, Pagar) */
+    div[data-testid="stMetricDelta"] {
+        background-color: #0f172a !important;
+        border-radius: 999px !important;
+        padding: 3px 10px !important;
+    }
     div[data-testid="stMetricDelta"],
-    div[data-testid="stMetricDelta"] *,
+    div[data-testid="stMetricDelta"] div,
+    div[data-testid="stMetricDelta"] span,
+    div[data-testid="stMetricDelta"] p {
+        color: #ffffff !important;
+    }
     div[data-testid="stMetricDelta"] svg {
-        color: #dcfce7 !important;
-        fill: #dcfce7 !important;
+        color: #4ade80 !important;
+        fill: #4ade80 !important;
+    }
+
+    /* 2. Cajas de alerta / aviso (st.warning, st.info, st.error, st.success) */
+    div[data-testid="stAlert"] {
+        background-color: #1e1b14 !important;
+        border: 1px solid #3f3826 !important;
+        border-radius: 12px !important;
+    }
+    div[data-testid="stAlert"],
+    div[data-testid="stAlert"] p,
+    div[data-testid="stAlert"] span,
+    div[data-testid="stAlert"] strong,
+    div[data-testid="stAlert"] div[data-testid="stMarkdownContainer"] p,
+    div[data-testid="stAlert"] div[data-testid="stMarkdownContainer"] span {
+        color: #ffffff !important;
+    }
+    div[data-testid="stAlert"] svg {
+        fill: #facc15 !important;
+        color: #facc15 !important;
+    }
+
+    /* 3. Botones oscuros (primarios, submit secundarios como "Limpiar", etc.) */
+    .stApp button[kind="primary"],
+    .stApp button[kind="primary"] p,
+    .stApp button[kind="primary"] span,
+    .stApp button[kind="primary"] div,
+    div[data-testid="stFormSubmitButton"] button[kind="secondary"],
+    div[data-testid="stFormSubmitButton"] button[kind="secondary"] p,
+    div[data-testid="stFormSubmitButton"] button[kind="secondary"] span,
+    div[data-testid="stFormSubmitButton"] button[kind="secondary"] div {
+        background-color: #0f172a !important;
+        color: #ffffff !important;
+        border-color: #0f172a !important;
+        border-radius: 8px !important;
+        font-weight: 500 !important;
     }
 
     div[data-testid="stMetric"] {
@@ -1535,26 +1581,14 @@ st.markdown(
         box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.08) !important;
     }
 
-    /* Botones primarios (oscuro con texto blanco) */
-    .stApp button[kind="primary"],
-    .stApp button[kind="primary"] * {
-        color: #ffffff !important;
-    }
-    .stApp button[kind="primary"] {
-        background-color: #0f172a !important;
-        border: 1px solid #0f172a !important;
-        border-radius: 8px !important;
-        font-weight: 500 !important;
-    }
-
-    /* Botones secundarios y de descarga (blanco con texto oscuro) */
-    .stApp button[kind="secondary"],
-    .stApp button[kind="secondary"] *,
+    /* Botones secundarios fuera de formularios y descarga (blanco con texto oscuro) */
+    .stApp button[kind="secondary"]:not(div[data-testid="stFormSubmitButton"] button),
+    .stApp button[kind="secondary"]:not(div[data-testid="stFormSubmitButton"] button) *,
     div[data-testid="stDownloadButton"] button,
     div[data-testid="stDownloadButton"] button * {
         color: #0f172a !important;
     }
-    .stApp button[kind="secondary"],
+    .stApp button[kind="secondary"]:not(div[data-testid="stFormSubmitButton"] button),
     div[data-testid="stDownloadButton"] button {
         background-color: #ffffff !important;
         border: 1px solid #cbd5e1 !important;
@@ -1562,7 +1596,7 @@ st.markdown(
         font-weight: 500 !important;
     }
 
-    .stApp button[kind="secondary"]:hover,
+    .stApp button[kind="secondary"]:not(div[data-testid="stFormSubmitButton"] button):hover,
     div[data-testid="stDownloadButton"] button:hover {
         background-color: #f8fafc !important;
         border-color: #0f172a !important;
