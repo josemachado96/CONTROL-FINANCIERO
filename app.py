@@ -61,16 +61,8 @@ def normalizar_texto(texto: str) -> str:
     return " ".join(limpio.split())
 
 
-def limpiar_texto_pdf(texto: str) -> str:
-    if not texto:
-        return ""
-    t = unicodedata.normalize("NFD", str(texto))
-    t = "".join(c for c in t if unicodedata.category(c) != "Mn")
-    return t.encode("latin-1", "ignore").decode("latin-1").strip()
-
-
 def nombre_hoja_excel(nombre: str, usados: set) -> str:
-    limpio = re.sub(r'[\\/*?:\[\]]', "", str(nombre)).strip() or "Hoja"
+    limpio = re.sub(r'[\\/*?:]', "", str(nombre)).strip() or "Hoja"
     limpio = limpio.replace(" ", "_")[:28]
     candidato = limpio
     contador = 2
@@ -117,77 +109,698 @@ def obtener_api_key_gemini() -> str:
     return api_key
 
 
-# ---------------------------------------------------------
-# SEGURIDAD DE CONTRASEÑAS Y CONEXIÓN A CLOUD FIRESTORE
-# ---------------------------------------------------------
-def hash_password_seguro(password: str, salt_hex: str | None = None) -> str:
-    if not salt_hex:
-        salt_hex = secrets.token_hex(16)
-    dk = hashlib.pbkdf2_hmac(
-        "sha256",
-        password.encode("utf-8"),
-        bytes.fromhex(salt_hex),
-        120_000,
-    )
-    return f"{salt_hex}${dk.hex()}"
-
-
-def verificar_password_seguro(password: str, guardado: str) -> bool:
-    if not guardado:
-        return False
-    if "$" in guardado:
-        salt_hex, hash_hex = guardado.split("$", 1)
-        calculado = hash_password_seguro(password, salt_hex).split("$", 1)[1]
-        return hmac.compare_digest(calculado, hash_hex)
-    legacy_sha256 = hashlib.sha256(password.encode("utf-8")).hexdigest()
-    return hmac.compare_digest(legacy_sha256, guardado) or hmac.compare_digest(password, guardado)
-
-
-@st.cache_resource
-def obtener_db_firestore():
-    if not firebase_admin or not credentials or not firestore:
-        return None
-    try:
-        if firebase_admin._apps:
-            return firestore.client()
-
-        cred_dict = None
-        if "FIREBASE_SERVICE_ACCOUNT" in st.secrets:
-            raw_sec = st.secrets["FIREBASE_SERVICE_ACCOUNT"]
-            cred_dict = json.loads(raw_sec) if isinstance(raw_sec, str) else dict(raw_sec)
-        elif os.environ.get("FIREBASE_SERVICE_ACCOUNT_JSON"):
-            cred_dict = json.loads(os.environ["FIREBASE_SERVICE_ACCOUNT_JSON"])
-
-        if cred_dict and "private_key" in cred_dict:
-            cred_dict["private_key"] = cred_dict["private_key"].replace("\\n", "\n")
-
-        if cred_dict:
-            cred = credentials.Certificate(cred_dict)
-            firebase_admin.initialize_app(cred)
-            return firestore.client()
-    except Exception as exc:
-        st.warning(f"No se pudo conectar a Firestore ({exc}). Se usará respaldo local.")
+def buscar_archivo_existente(rutas):
+    for ruta in rutas:
+        if os.path.exists(ruta):
+            return ruta
     return None
 
 
-def doc_id_usuario(correo: str) -> str:
-    return hashlib.sha256(correo.lower().strip().encode("utf-8")).hexdigest()
+def archivo_a_data_uri(ruta):
+    if not ruta or not os.path.exists(ruta):
+        return ""
+    ext = os.path.splitext(ruta)[1].lower()
+    if ext == ".wav":
+        mime = "audio/wav"
+    elif ext == ".m4a":
+        mime = "audio/mp4"
+    elif ext == ".gif":
+        mime = "image/gif"
+    elif ext in (".jpg", ".jpeg"):
+        mime = "image/jpeg"
+    elif ext == ".png":
+        mime = "image/png"
+    else:
+        mime = "audio/mpeg"
+
+    with open(ruta, "rb") as f:
+        return f"data:{mime};base64," + base64.b64encode(f.read()).decode("utf-8")
 
 
-def cargar_usuarios() -> dict:
-    db = obtener_db_firestore()
-    if db is not None:
+# ---------------------------------------------------------
+# FONDO DE INICIO (CAPU) + PWA PARA MÓVIL
+# ---------------------------------------------------------
+FONDO_CAPU_RUTAS = [
+    "fondo inicio.jpg",
+    "fondo_inicio.jpg",
+    "assets/fondo inicio.jpg",
+    "assets/fondo_inicio.jpg",
+]
+
+
+def cargar_fondo_capu_b64() -> str:
+    ruta = buscar_archivo_existente(FONDO_CAPU_RUTAS)
+    if not ruta:
+        return ""
+    with open(ruta, "rb") as f:
+        return base64.b64encode(f.read()).decode("utf-8")
+
+
+def mostrar_hero_capu(usuario_nombre: str = "Invitado", mes_txt: str = "", anio_txt: str = ""):
+    fondo_b64 = cargar_fondo_capu_b64()
+    sub_periodo = f" · {mes_txt} {anio_txt}".strip(" ·")
+
+    img_html = (
+        f'<img src="data:image/jpeg;base64,{fondo_b64}" alt="Capuchino en el jardín" '
+        f'style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;" />'
+        if fondo_b64
+        else '<div style="position:absolute;inset:0;background:linear-gradient(135deg,#0f172a 0%,#1e3a8a 55%,#78350f 100%);"></div>'
+    )
+
+    html_hero = f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="utf-8" />
+      <style>
+        * {{ box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }}
+        .hero-wrap {{
+          position: relative;
+          min-height: 440px;
+          width: 100%;
+          border-radius: 18px;
+          overflow: hidden;
+          border: 1px solid rgba(251, 191, 36, 0.35);
+          box-shadow: 0 14px 34px rgba(15, 23, 42, 0.22);
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+          color: #ffffff;
+        }}
+        .hero-overlay {{
+          position: absolute;
+          inset: 0;
+          background: linear-gradient(180deg, rgba(2, 6, 23, 0.68) 0%, rgba(2, 6, 23, 0.45) 50%, rgba(2, 6, 23, 0.78) 100%);
+        }}
+        .hero-nav {{
+          position: relative;
+          z-index: 2;
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+          padding: 16px 24px;
+          font-size: 13px;
+        }}
+        .brand {{
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          font-weight: 700;
+          font-size: 15px;
+          letter-spacing: -0.01em;
+        }}
+        .nav-links {{
+          display: flex;
+          flex-wrap: wrap;
+          gap: 16px;
+          color: rgba(255, 255, 255, 0.85);
+        }}
+        .nav-links span {{
+          background: rgba(255, 255, 255, 0.1);
+          padding: 5px 11px;
+          border-radius: 999px;
+          font-size: 12px;
+          border: 1px solid rgba(255, 255, 255, 0.16);
+        }}
+        .user-pill {{
+          background: rgba(37, 99, 235, 0.85);
+          padding: 6px 14px;
+          border-radius: 999px;
+          font-weight: 600;
+          font-size: 12px;
+        }}
+        .hero-body {{
+          position: relative;
+          z-index: 2;
+          max-width: 700px;
+          margin: auto;
+          padding: 28px 24px 40px 24px;
+          text-align: center;
+        }}
+        .hero-kicker {{
+          display: inline-block;
+          font-size: 12px;
+          font-weight: 600;
+          background: rgba(245, 158, 11, 0.24);
+          border: 1px solid rgba(251, 191, 36, 0.55);
+          color: #fde68a;
+          padding: 4px 12px;
+          border-radius: 999px;
+          margin-bottom: 12px;
+        }}
+        .hero-title {{
+          font-size: clamp(28px, 4.4vw, 46px);
+          font-weight: 800;
+          line-height: 1.12;
+          letter-spacing: -0.02em;
+          text-shadow: 0 2px 14px rgba(0, 0, 0, 0.45);
+        }}
+        .hero-desc {{
+          margin-top: 12px;
+          font-size: clamp(14px, 1.8vw, 16px);
+          line-height: 1.5;
+          color: rgba(255, 255, 255, 0.92);
+        }}
+        .hero-actions {{
+          margin-top: 22px;
+          display: flex;
+          flex-wrap: wrap;
+          justify-content: center;
+          gap: 10px;
+        }}
+        .btn-primary {{
+          background: #2563eb;
+          color: #fff;
+          padding: 10px 18px;
+          border-radius: 10px;
+          font-size: 13px;
+          font-weight: 600;
+          box-shadow: 0 6px 16px rgba(37, 99, 235, 0.45);
+        }}
+        .btn-secondary {{
+          background: rgba(15, 23, 42, 0.72);
+          color: #fff;
+          padding: 10px 18px;
+          border-radius: 10px;
+          font-size: 13px;
+          font-weight: 600;
+          border: 1px solid rgba(255, 255, 255, 0.25);
+        }}
+      </style>
+    </head>
+    <body>
+      <div class="hero-wrap">
+        {img_html}
+        <div class="hero-overlay"></div>
+
+        <div class="hero-nav">
+          <div class="brand">
+            <span>🐱</span>
+            <span>Capuchino Finanzas</span>
+          </div>
+          <div class="nav-links">
+            <span>Presupuesto & Ahorro</span>
+            <span>IVA 15% & SOLCA</span>
+            <span>Tarjetas & Cuotas</span>
+            <span>Préstamos</span>
+          </div>
+          <div class="user-pill">{usuario_nombre}{f" · {sub_periodo}" if sub_periodo else ""}</div>
+        </div>
+
+        <div class="hero-body">
+          <div class="hero-kicker">✨ Asistente financiero con Capu</div>
+          <h1 class="hero-title">Control financiero con Capu</h1>
+          <p class="hero-desc">
+            Organiza tus ingresos, tope mensual y quincenal, metas de ahorro, cuotas diferidas,
+            impuestos (IVA 15% y SOLCA 0.5%) y préstamos en un solo lugar.
+          </p>
+          <div class="hero-actions">
+            <span class="btn-primary">Panel & Tarjetas</span>
+            <span class="btn-secondary">Dictado por voz y consulta con Capu</span>
+          </div>
+        </div>
+      </div>
+    </body>
+    </html>
+    """
+    components.html(html_hero, height=455, scrolling=False)
+
+
+def inyectar_pwa_en_padre(titulo_app: str = "FinanzaPro — Capu", color_tema: str = "#d97706"):
+    icono_uri = ""
+    for ruta in [
+        "capu_normal.jpeg",
+        "assets/capu_normal.jpeg",
+        "capu_hablando.jpeg",
+        "assets/capu_hablando.jpeg",
+        "capu_alerta.jpeg",
+        "assets/capu_alerta.jpeg",
+    ]:
+        if os.path.exists(ruta):
+            ext = os.path.splitext(ruta)[1].lower()
+            mime = "image/png" if ext == ".png" else "image/jpeg"
+            with open(ruta, "rb") as f:
+                icono_uri = f"data:{mime};base64," + base64.b64encode(f.read()).decode("utf-8")
+            break
+
+    manifest_obj = {
+        "name": titulo_app,
+        "short_name": "Capu Finanzas",
+        "start_url": ".",
+        "display": "standalone",
+        "background_color": "#fffbeb",
+        "theme_color": color_tema,
+        "icons": ([{"src": icono_uri, "sizes": "192x192", "type": "image/jpeg"}] if icono_uri else []),
+    }
+
+    html_pwa = f"""
+    <script>
+        (function() {{
+            const parentDoc = window.parent ? window.parent.document : document;
+            const head = parentDoc.head;
+            if (!head) return;
+
+            function asegurarMeta(name, content) {{
+                let el = head.querySelector(`meta[name="${{name}}"]`);
+                if (!el) {{
+                    el = parentDoc.createElement("meta");
+                    el.setAttribute("name", name);
+                    head.appendChild(el);
+                }}
+                el.setAttribute("content", content);
+            }}
+
+            asegurarMeta("apple-mobile-web-app-capable", "yes");
+            asegurarMeta("mobile-web-app-capable", "yes");
+            asegurarMeta("apple-mobile-web-app-status-bar-style", "default");
+            asegurarMeta("apple-mobile-web-app-title", {json.dumps(titulo_app)});
+            asegurarMeta("theme-color", {json.dumps(color_tema)});
+
+            const iconoSrc = {json.dumps(icono_uri)};
+            if (iconoSrc) {{
+                let touchIcon = head.querySelector('link[rel="apple-touch-icon"]');
+                if (!touchIcon) {{
+                    touchIcon = parentDoc.createElement("link");
+                    touchIcon.setAttribute("rel", "apple-touch-icon");
+                    head.appendChild(touchIcon);
+                }}
+                touchIcon.setAttribute("href", iconoSrc);
+            }}
+
+            const manifestBlob = new Blob([{json.dumps(manifest_obj)}], {{ type: "application/json" }});
+            const manifestUrl = URL.createObjectURL(manifestBlob);
+            let linkManifest = head.querySelector('link[rel="manifest"]');
+            if (!linkManifest) {{
+                linkManifest = parentDoc.createElement("link");
+                linkManifest.setAttribute("rel", "manifest");
+                head.appendChild(linkManifest);
+            }}
+            linkManifest.setAttribute("href", manifestUrl);
+        }})();
+    </script>
+    """
+    components.html(html_pwa, height=0)
+
+
+inyectar_pwa_en_padre("FinanzaPro — Capu", "#d97706")
+
+
+# ---------------------------------------------------------
+# IMÁGENES, GESTOS Y VOZ DE CAPUCHINO
+# ---------------------------------------------------------
+ESTADOS_CAPUCHINO = {
+    "caminando": ["capu_caminando.gif", "capu_normal.jpeg", "assets/capu_normal.jpeg"],
+    "hablando": ["capu_hablando.gif", "capu_hablando.jpeg", "assets/capu_hablando.jpeg"],
+    "curioso": ["capu_curioso.gif", "capu_normal.jpeg", "assets/capu_normal.jpeg"],
+    "molesto": ["capu_molesto.gif", "capu_alerta.jpeg", "assets/capu_alerta.jpeg"],
+    "normal": ["capu_normal.jpeg", "assets/capu_normal.jpeg"],
+    "alerta": ["capu_alerta.jpeg", "assets/capu_alerta.jpeg"],
+}
+
+AUDIOS_CAPUCHINO = {
+    "miau": ["mahullido-capu.mp3", "assets/mahullido-capu.mp3", "capuchino.m4a"],
+    "alerta": ["capu_alerta.wav", "capu_alerta.mp3", "assets/capu_alerta.wav"],
+    "bien": ["capu_bien.wav", "capu_bien.mp3", "assets/capu_bien.wav"],
+    "saludo": ["capu_saludo.wav", "capu_saludo.mp3", "assets/capu_saludo.wav"],
+}
+
+
+def cargar_medio_capu(gesto: str):
+    orden = [gesto, "normal", "hablando", "alerta"]
+    for g in orden:
+        ruta = buscar_archivo_existente(ESTADOS_CAPUCHINO.get(g, []))
+        if ruta:
+            ext = os.path.splitext(ruta)[1].lower()
+            mime = "image/gif" if ext == ".gif" else ("image/png" if ext == ".png" else "image/jpeg")
+            with open(ruta, "rb") as f:
+                b64 = base64.b64encode(f.read()).decode("utf-8")
+            return f"data:{mime};base64,{b64}", ruta, (ext == ".gif")
+    return "", None, False
+
+
+def resolver_gesto_capu(consulta: str, disponible_mes: float, total_gastos: float, total_ingresos: float, gesto_gemini: str = "") -> str:
+    if gesto_gemini in ("caminando", "hablando", "curioso", "molesto"):
+        return gesto_gemini
+    q = normalizar_texto(consulta)
+    if q:
+        if any(k in q for k in ["pasado", "exceso", "deuda", "error", "problema", "sobregiro", "mal", "reclamo"]):
+            return "molesto"
+        if any(k in q for k in ["como", "cuanto", "iva", "solca", "cuota", "cuotas", "ahorr", "extra", "prestamo", "que pasa"]):
+            return "curioso"
+        return "hablando"
+    if disponible_mes < 0:
+        return "molesto"
+    if total_gastos > 0 or total_ingresos > 0:
+        return "hablando"
+    return "caminando"
+
+
+def mostrar_capu_burbuja(mensaje: str, gesto: str = "hablando"):
+    img_uri, _, es_gif = cargar_medio_capu(gesto)
+    anim_css = {
+        "caminando": "none" if es_gif else "caminar 3.2s ease-in-out infinite alternate",
+        "hablando": "none" if es_gif else "hablarRebote 0.9s ease-in-out infinite",
+        "curioso": "none" if es_gif else "curiosoInclinar 1.6s ease-in-out infinite",
+        "molesto": "none" if es_gif else "alertaTemblor 0.55s ease-in-out infinite",
+    }.get(gesto, "none")
+
+    avatar_html = (
+        f'<img src="{img_uri}" alt="Capu" style="width:84px;height:84px;border-radius:50%;object-fit:cover;border:3px solid #f59e0b;background:#fef3c7;" />'
+        if img_uri
+        else '<div style="width:84px;height:84px;border-radius:50%;background:#fef3c7;border:3px solid #f59e0b;display:flex;align-items:center;justify-content:center;font-size:42px;">🐱</div>'
+    )
+
+    html_capu = f"""
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="utf-8" />
+      <style>
+        * {{ box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }}
+        .escena-capu {{
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 14px;
+          padding: 14px 18px;
+          background: #fffbeb;
+          border-radius: 16px;
+          border: 1px solid #fde68a;
+          width: 100%;
+          overflow: hidden;
+        }}
+        .capu-anim {{
+          animation: {anim_css};
+          flex-shrink: 0;
+        }}
+        .capu-badge {{
+          display: block;
+          text-align: center;
+          margin-top: 4px;
+          font-size: 10px;
+          font-weight: 700;
+          text-transform: uppercase;
+          color: #92400e;
+          letter-spacing: 0.04em;
+        }}
+        .burbuja-wrap {{
+          flex: 1 1 240px;
+          min-width: 0;
+        }}
+        .burbuja {{
+          background: #ffffff;
+          border: 2px solid #0f172a;
+          border-radius: 14px;
+          padding: 12px 16px;
+          color: #0f172a;
+          font-size: 14px;
+          line-height: 1.45;
+          box-shadow: 0 4px 12px rgba(15, 23, 42, 0.07);
+          word-wrap: break-word;
+        }}
+        @keyframes caminar {{
+          0% {{ transform: translateX(0px); }}
+          100% {{ transform: translateX(18px); }}
+        }}
+        @keyframes hablarRebote {{
+          0%, 100% {{ transform: translateY(0px) scale(1); }}
+          50% {{ transform: translateY(-5px) scale(1.03); }}
+        }}
+        @keyframes curiosoInclinar {{
+          0%, 100% {{ transform: rotate(0deg); }}
+          50% {{ transform: rotate(-6deg); }}
+        }}
+        @keyframes alertaTemblor {{
+          0%, 100% {{ transform: translateX(0px) rotate(0deg); }}
+          25% {{ transform: translateX(-3px) rotate(-2deg); }}
+          75% {{ transform: translateX(3px) rotate(2deg); }}
+        }}
+      </style>
+    </head>
+    <body>
+      <div class="escena-capu">
+        <div class="capu-anim">
+          {avatar_html}
+          <span class="capu-badge">CAPU · {gesto}</span>
+        </div>
+        <div class="burbuja-wrap">
+          <div class="burbuja" id="burbuja-capu-txt"></div>
+        </div>
+      </div>
+      <script>
+        (function() {{
+          const fullText = {json.dumps(mensaje)};
+          const el = document.getElementById("burbuja-capu-txt");
+          let i = 0;
+          function step() {{
+            if (i <= fullText.length) {{
+              el.textContent = fullText.slice(0, i);
+              i++;
+              setTimeout(step, 14);
+            }}
+          }}
+          step();
+        }})();
+      </script>
+    </body>
+    </html>
+    """
+    components.html(html_capu, height=138, scrolling=False)
+
+
+def capuchino_habla(texto_respaldo, tipo_voz="saludo"):
+    ruta_miau = buscar_archivo_existente(AUDIOS_CAPUCHINO["miau"])
+    ruta_voz = buscar_archivo_existente(AUDIOS_CAPUCHINO.get(tipo_voz, []))
+
+    miau_uri = archivo_a_data_uri(ruta_miau)
+    voz_uri = archivo_a_data_uri(ruta_voz)
+
+    js_code = f"""
+    <script>
+        (function() {{
+            const miauSrc = {json.dumps(miau_uri)};
+            const vozSrc = {json.dumps(voz_uri)};
+            const textoFallback = {json.dumps(texto_respaldo)};
+
+            function hablarConNavegador() {{
+                if (!("speechSynthesis" in window)) return;
+                window.speechSynthesis.cancel();
+                const msg = new SpeechSynthesisUtterance(textoFallback);
+                msg.lang = "es-EC";
+                msg.pitch = 1.15;
+                msg.rate = 0.98;
+                window.speechSynthesis.speak(msg);
+            }}
+
+            function reproducirVozGrabada() {{
+                if (vozSrc) {{
+                    const audioVoz = new Audio(vozSrc);
+                    audioVoz.play().catch(() => hablarConNavegador());
+                }} else {{
+                    hablarConNavegador();
+                }}
+            }}
+
+            if (miauSrc) {{
+                const audioMiau = new Audio(miauSrc);
+                audioMiau.volume = 0.85;
+                audioMiau.onended = () => setTimeout(reproducirVozGrabada, 200);
+                audioMiau.play().catch(() => reproducirVozGrabada());
+            }} else {{
+                reproducirVozGrabada();
+            }}
+        }})();
+    </script>
+    """
+    components.html(js_code, height=0)
+
+
+# ---------------------------------------------------------
+# SPEECH-TO-TEXT (DICTADO POR VOZ) + PARSER CON GEMINI / LOCAL
+# ---------------------------------------------------------
+def componente_dictado_voz(clave: str = "dictado_capu"):
+    html_stt = f"""
+    <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:4px 0 8px 0;">
+      <button type="button" id="btn-stt-{clave}" onclick="iniciarDictado_{clave}()"
+        style="background:#0f172a;color:#fff;border:none;border-radius:8px;padding:7px 12px;font-size:12px;font-weight:600;cursor:pointer;">
+        🎙️ Dictar por voz (Speech-to-Text)
+      </button>
+      <span id="estado-stt-{clave}" style="font-size:12px;color:#475569;">Listo para dictar</span>
+    </div>
+    <script>
+      function iniciarDictado_{clave}() {{
+        const statusEl = document.getElementById("estado-stt-{clave}");
+        const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SpeechRec) {{
+          statusEl.textContent = "Tu navegador no soporta Speech-to-Text; escribe la frase abajo.";
+          return;
+        }}
+        const rec = new SpeechRec();
+        rec.lang = "es-EC";
+        rec.interimResults = false;
+        rec.maxAlternatives = 1;
+        statusEl.textContent = "Escuchando...";
+        rec.onresult = function(event) {{
+          const transcript = event.results[0][0].transcript || "";
+          statusEl.textContent = "Escuchado: \\"" + transcript + "\\"";
+          const inputs = window.parent.document.querySelectorAll('input[type="text"]');
+          for (const inp of inputs) {{
+            if (inp.placeholder && inp.placeholder.includes("Supermaxi")) {{
+              const nativeSetter = Object.getOwnPropertyDescriptor(window.parent.HTMLInputElement.prototype, "value").set;
+              nativeSetter.call(inp, transcript);
+              inp.dispatchEvent(new Event("input", {{ bubbles: true }}));
+              inp.dispatchEvent(new Event("change", {{ bubbles: true }}));
+              break;
+            }}
+          }}
+        }};
+        rec.onerror = function(e) {{
+          statusEl.textContent = "Error de voz (" + (e.error || "micrófono") + "). Escribe la frase abajo.";
+        }};
+        rec.start();
+      }}
+    </script>
+    """
+    components.html(html_stt, height=46, scrolling=False)
+
+
+def desglosar_frase_gasto(frase: str, tarjetas_lista: list) -> dict:
+    api_key = obtener_api_key_gemini()
+    if genai is not None and api_key:
         try:
-            usuarios = {}
-            for doc in db.collection("usuarios_auth").stream():
-                data = doc.to_dict() or {}
-                correo = str(data.get("correo", "")).lower().strip()
-                if correo:
-                    usuarios[correo] = data
-            return usuarios
+            client = genai.Client(api_key=api_key)
+            nombres_t = [t.get("nombre", "") for t in tarjetas_lista if t.get("nombre")]
+            prompt = (
+                f"Extrae los datos de esta compra en español: '{frase}'. "
+                f"Tarjetas disponibles: {nombres_t}. "
+                "Responde SOLO en JSON válido con las llaves: "
+                "concepto (string), monto (number), cuotas (integer >= 1), "
+                "es_recurrente (boolean), tipo_pago ('credito' | 'debito' | 'efectivo' | 'transferencia'), "
+                "tarjeta_nombre (string), incluye_iva ('Sin IVA / Exento' | 'Ya incluye IVA' | 'Sumar IVA (15%)'), aplica_solca (boolean)."
+            )
+            resp = client.models.generate_content(model=MODELO_GEMINI, contents=prompt)
+            raw = (resp.text or "").strip()
+            match = re.search(r"\{.*\}", raw, re.DOTALL)
+            if match:
+                data = json.loads(match.group(0))
+                return {
+                    "concepto": str(data.get("concepto") or frase).strip()[:60],
+                    "monto": float(data.get("monto") or 0.0),
+                    "cuotas": max(1, int(data.get("cuotas") or 1)),
+                    "es_recurrente": bool(data.get("es_recurrente", False)),
+                    "tipo_pago": str(data.get("tipo_pago") or "efectivo"),
+                    "tarjeta_nombre": str(data.get("tarjeta_nombre") or ""),
+                    "incluye_iva": str(data.get("incluye_iva") or "Sin IVA / Exento"),
+                    "aplica_solca": bool(data.get("aplica_solca", False)),
+                }
         except Exception:
             pass
 
+    # Respaldo local sin API
+    norm = normalizar_texto(frase)
+    m_monto = re.search(r"(\d+(?:[.,]\d+)?)", norm)
+    monto = float(m_monto.group(1).replace(",", ".")) if m_monto else 0.0
+    m_cuotas = re.search(r"(?:a\s+)?(\d+)\s*(?:cuotas?|meses?)", norm)
+    cuotas = max(1, int(m_cuotas.group(1))) if m_cuotas else 1
+
+    tarjeta_match = ""
+    for t in tarjetas_lista:
+        tn = t.get("nombre", "")
+        if tn and normalizar_texto(tn) in norm:
+            tarjeta_match = tn
+            break
+
+    tipo_pago = "credito" if (tarjeta_match or cuotas > 1 or "tarjeta" in norm or "credito" in norm) else "efectivo"
+    if "debito" in norm:
+        tipo_pago = "debito"
+    elif "transferencia" in norm:
+        tipo_pago = "transferencia"
+
+    concepto_limpio = re.sub(r"\b(compre|gaste|pague|de|dolares?|\$|a|\d+|cuotas?|meses?|con|en|tarjeta)\b", " ", norm)
+    concepto_limpio = " ".join(concepto_limpio.split()).title() or "Compra dictada"
+
+    return {
+        "concepto": concepto_limpio[:60],
+        "monto": monto,
+        "cuotas": cuotas,
+        "es_recurrente": any(w in norm for w in ["recurrente", "suscripcion", "mensual"]),
+        "tipo_pago": tipo_pago,
+        "tarjeta_nombre": tarjeta_match,
+        "incluye_iva": "Sumar IVA (15%)" if "mas iva" in norm or "sumar iva" in norm else "Sin IVA / Exento",
+        "aplica_solca": "solca" in norm,
+    }
+
+
+def responder_consulta_capu(pregunta: str, contexto: dict) -> tuple[str, str]:
+    api_key = obtener_api_key_gemini()
+    if genai is not None and api_key:
+        try:
+            client = genai.Client(api_key=api_key)
+            prompt = (
+                "Eres Capu, un gato asistente financiero claro, amable y directo en español. "
+                "Responde de forma breve y práctica usando estos datos reales del usuario: "
+                f"{json.dumps(contexto, ensure_ascii=False)}. "
+                f"Pregunta del usuario: {pregunta}. "
+                "Devuelve SOLO un JSON con dos claves: 'respuesta' (string) y 'gesto' ('hablando' | 'curioso' | 'molesto' | 'caminando')."
+            )
+            resp = client.models.generate_content(model=MODELO_GEMINI, contents=prompt)
+            raw = (resp.text or "").strip()
+            match = re.search(r"\{.*\}", raw, re.DOTALL)
+            if match:
+                obj = json.loads(match.group(0))
+                gesto_out = obj.get("gesto", "hablando")
+                if gesto_out not in ("hablando", "curioso", "molesto", "caminando"):
+                    gesto_out = "hablando"
+                return str(obj.get("respuesta") or "").strip(), gesto_out
+        except Exception:
+            pass
+
+    q = normalizar_texto(pregunta)
+    disp = contexto.get("disponible_mes", 0.0)
+    tope_m = contexto.get("limite_gasto_mensual", 0.0)
+    tope_q = contexto.get("limite_gasto_quincenal", 0.0)
+    ahorro = contexto.get("ahorro_proyectado_mes", 0.0)
+    iva_tot = contexto.get("total_iva_mes", 0.0)
+    solca_tot = contexto.get("total_solca_mes", 0.0)
+    pend_rec = contexto.get("prestamos_pendientes_recibir", 0.0)
+    pend_pag = contexto.get("prestamos_pendientes_pagar", 0.0)
+
+    if "quincena" in q:
+        return f"¡Miau! Tu tope quincenal referencial es ${tope_q:,.2f} (mitad de tu tope mensual de ${tope_m:,.2f}).", "curioso"
+    if "iva" in q or "solca" in q:
+        return f"¡Miau! En este mes llevas ${iva_tot:,.2f} de IVA (15%) y ${solca_tot:,.2f} de SOLCA (0.5%).", "curioso"
+    if "ahorr" in q or "extra" in q:
+        return f"¡Miau! Tu ahorro proyectado del mes es ${ahorro:,.2f}. Si entra un extra y tienes activada la regla de ahorro, va directo a cuidar tu colchón.", "hablando"
+    if "prestamo" in q or "deben" or "debo" in q:
+        return f"¡Miau! Por cobrar/recibir tienes ${pend_rec:,.2f} y por pagar tienes ${pend_pag:,.2f}.", "curioso"
+    if disp < 0:
+        return f"¡Miau, ojo! Estás pasado por ${abs(disp):,.2f} respecto a tu cupo mensual de ${tope_m:,.2f}.", "molesto"
+    return f"¡Miau! Te quedan ${disp:,.2f} disponibles de tu cupo mensual de ${tope_m:,.2f} y tu ahorro proyectado es ${ahorro:,.2f}.", "hablando"
+
+
+# ---------------------------------------------------------
+# AUTENTICACIÓN Y BASE DE DATOS LOCAL / FIRESTORE
+# ---------------------------------------------------------
+def hash_password(password: str, salt: str | None = None) -> str:
+    if not salt:
+        salt = secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120000)
+    return f"{salt}${dk.hex()}"
+
+
+def verificar_password(password: str, almacenado: str) -> bool:
+    if not almacenado:
+        return False
+    if "$" not in almacenado:
+        return hmac.compare_digest(password, almacenado)
+    salt, hex_hash = almacenado.split("$", 1)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 120000)
+    return hmac.compare_digest(dk.hex(), hex_hash)
+
+
+def cargar_usuarios():
     if os.path.exists(ARCH_USUARIOS):
         try:
             with open(ARCH_USUARIOS, "r", encoding="utf-8") as f:
@@ -197,2096 +810,899 @@ def cargar_usuarios() -> dict:
     return {}
 
 
-def registrar_usuario_db(correo: str, nombre: str, password_plano: str):
-    correo_limpio = correo.lower().strip()
-    registro = {
-        "correo": correo_limpio,
-        "nombre": nombre.strip(),
-        "password_hash": hash_password_seguro(password_plano),
-        "creado": ahora_local_str(),
-    }
-    db = obtener_db_firestore()
-    if db is not None:
-        db.collection("usuarios_auth").document(doc_id_usuario(correo_limpio)).set(registro, merge=True)
-        return
-
-    usuarios = cargar_usuarios()
-    usuarios[correo_limpio] = registro
+def guardar_usuarios(usuarios):
     with open(ARCH_USUARIOS, "w", encoding="utf-8") as f:
         json.dump(usuarios, f, ensure_ascii=False, indent=4)
 
 
-def archivo_usuario_local(correo: str) -> str:
-    limpio = "".join(c for c in correo.lower().strip() if c.isalnum() or c in ("@", ".", "_"))
-    limpio = limpio.replace("@", "_at_").replace(".", "_")
-    return f"datos_user_{limpio}.json"
+def obtener_nombre_archivo_usuario(correo):
+    correo_limpio = "".join(c for c in correo if c.isalnum() or c in ("@", ".", "_")).replace("@", "_at_").replace(".", "_")
+    return f"datos_user_{correo_limpio}.json"
 
 
-def cargar_datos_usuario(correo: str, nombre_defecto: str = "Usuario") -> dict:
-    base = {
-        "usuario": nombre_defecto,
-        "ingreso_base": 300.0,
-        "porcentaje_gasto": 80.0,
-        "extras_al_ahorro": True,
-        "tarjetas": tarjetas_por_defecto(),
+def cargar_datos_usuario(correo):
+    archivo = obtener_nombre_archivo_usuario(correo)
+    base_vacia = {
         "gastos": [],
         "ingresos": [],
         "prestamos": [],
+        "config_modulos": [],
+        "tarjetas": tarjetas_por_defecto(),
+        "ingreso_base": 0.0,
+        "porcentaje_gasto": 60,
+        "extras_al_ahorro": True,
     }
-    db = obtener_db_firestore()
-    if db is not None and correo:
+    if os.path.exists(archivo):
         try:
-            snap = db.collection("perfiles_financieros").document(doc_id_usuario(correo)).get()
-            if snap.exists:
-                data = snap.to_dict() or {}
-                base["usuario"] = str(data.get("usuario", nombre_defecto))
-                base["ingreso_base"] = float(data.get("ingreso_base", 300.0))
-                base["porcentaje_gasto"] = float(data.get("porcentaje_gasto", 80.0))
-                base["extras_al_ahorro"] = bool(data.get("extras_al_ahorro", True))
-                tarjetas_guardadas = data.get("tarjetas")
-                if isinstance(tarjetas_guardadas, list) and len(tarjetas_guardadas) > 0:
-                    base["tarjetas"] = tarjetas_guardadas
-                base["gastos"] = data.get("gastos", [])
-                base["ingresos"] = data.get("ingresos", [])
-                base["prestamos"] = data.get("prestamos", [])
-                return base
+            with open(archivo, "r", encoding="utf-8") as f:
+                datos = json.load(f)
+                return {
+                    "gastos": datos.get("gastos", []),
+                    "ingresos": datos.get("ingresos", []),
+                    "prestamos": datos.get("prestamos", []),
+                    "config_modulos": datos.get("config_modulos", []),
+                    "tarjetas": datos.get("tarjetas") or tarjetas_por_defecto(),
+                    "ingreso_base": float(datos.get("ingreso_base", 0.0)),
+                    "porcentaje_gasto": int(datos.get("porcentaje_gasto", 60)),
+                    "extras_al_ahorro": bool(datos.get("extras_al_ahorro", True)),
+                }
         except Exception:
             pass
-
-    ruta = archivo_usuario_local(correo)
-    ruta_leer = ruta if os.path.exists(ruta) else ("finanzas_datos.json" if os.path.exists("finanzas_datos.json") else "")
-    if ruta_leer:
-        try:
-            with open(ruta_leer, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                base["usuario"] = str(data.get("usuario", nombre_defecto))
-                base["ingreso_base"] = float(data.get("ingreso_base", 300.0))
-                base["porcentaje_gasto"] = float(data.get("porcentaje_gasto", 80.0))
-                base["extras_al_ahorro"] = bool(data.get("extras_al_ahorro", True))
-                tarjetas_guardadas = data.get("tarjetas")
-                if isinstance(tarjetas_guardadas, list) and len(tarjetas_guardadas) > 0:
-                    base["tarjetas"] = tarjetas_guardadas
-                base["gastos"] = data.get("gastos", [])
-                base["ingresos"] = data.get("ingresos", [])
-                base["prestamos"] = data.get("prestamos", [])
-        except Exception:
-            pass
-    return base
+    return base_vacia
 
 
-def guardar_datos():
-    correo = st.session_state.get("usuario_correo", "")
-    if not correo:
-        return
-    payload = {
-        "correo": correo.lower().strip(),
-        "usuario": st.session_state["usuario"],
-        "ingreso_base": st.session_state["ingreso_base"],
-        "porcentaje_gasto": st.session_state["porcentaje_gasto"],
-        "extras_al_ahorro": st.session_state["extras_al_ahorro"],
-        "tarjetas": st.session_state["tarjetas"],
-        "gastos": st.session_state["gastos"],
-        "ingresos": st.session_state["ingresos"],
-        "prestamos": st.session_state["prestamos"],
-        "actualizado": ahora_local_str(),
+def guardar_datos_usuario(correo, gastos, ingresos, config_modulos, tarjetas, prestamos=None, reglas=None):
+    archivo = obtener_nombre_archivo_usuario(correo)
+    actual = cargar_datos_usuario(correo)
+    reglas_final = reglas or {
+        "ingreso_base": actual.get("ingreso_base", 0.0),
+        "porcentaje_gasto": actual.get("porcentaje_gasto", 60),
+        "extras_al_ahorro": actual.get("extras_al_ahorro", True),
     }
-    db = obtener_db_firestore()
-    if db is not None:
-        try:
-            db.collection("perfiles_financieros").document(doc_id_usuario(correo)).set(payload, merge=True)
-            return
-        except Exception as exc:
-            st.warning(f"No se pudo guardar en Firestore ({exc}). Guardando respaldo local.")
-
-    with open(archivo_usuario_local(correo), "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False, indent=4)
+    datos_dict = {
+        "gastos": gastos,
+        "ingresos": ingresos,
+        "prestamos": prestamos if prestamos is not None else actual.get("prestamos", []),
+        "config_modulos": config_modulos,
+        "tarjetas": tarjetas,
+        "ingreso_base": float(reglas_final.get("ingreso_base", 0.0)),
+        "porcentaje_gasto": int(reglas_final.get("porcentaje_gasto", 60)),
+        "extras_al_ahorro": bool(reglas_final.get("extras_al_ahorro", True)),
+    }
+    with open(archivo, "w", encoding="utf-8") as f:
+        json.dump(datos_dict, f, ensure_ascii=False, indent=4)
 
 
 # ---------------------------------------------------------
-# PWA PARA INSTALAR COMO APP EN ANDROID / IPHONE
-# ---------------------------------------------------------
-def inyectar_pwa_movil():
-    icono_b64 = ""
-    mime_icono = "image/png"
-    for ruta in [
-        "capu_normal.jpeg",
-        "assets/capu_normal.jpeg",
-        "capu_caminando.png",
-        "assets/capu_caminando.png",
-    ]:
-        if os.path.exists(ruta):
-            ext = os.path.splitext(ruta)[1].lower()
-            mime_icono = "image/png" if ext == ".png" else "image/jpeg"
-            with open(ruta, "rb") as f:
-                icono_b64 = base64.b64encode(f.read()).decode("utf-8")
-            break
-
-    manifest = {
-        "name": "FinanzaPro — Control con Capu",
-        "short_name": "FinanzaPro",
-        "start_url": "/",
-        "display": "standalone",
-        "background_color": "#0d1c32",
-        "theme_color": "#0d1c32",
-        "orientation": "portrait",
-    }
-    if icono_b64:
-        manifest["icons"] = [
-            {
-                "src": f"data:{mime_icono};base64,{icono_b64}",
-                "sizes": "512x512",
-                "type": mime_icono,
-            }
-        ]
-
-    manifest_b64 = base64.b64encode(json.dumps(manifest).encode("utf-8")).decode("utf-8")
-    icon_link = (
-        f"const lIcon = doc.createElement('link'); lIcon.rel = 'apple-touch-icon'; "
-        f"lIcon.href = 'data:{mime_icono};base64,{icono_b64}'; doc.head.appendChild(lIcon);"
-        if icono_b64
-        else ""
-    )
-
-    components.html(
-        f"""
-        <script>
-        (function() {{
-            const doc = window.parent.document;
-            if (!doc.querySelector('link[rel="manifest"]')) {{
-                const m = doc.createElement('link');
-                m.rel = 'manifest';
-                m.href = 'data:application/manifest+json;base64,{manifest_b64}';
-                doc.head.appendChild(m);
-
-                const metaTheme = doc.createElement('meta');
-                metaTheme.name = 'theme-color';
-                metaTheme.content = '#0d1c32';
-                doc.head.appendChild(metaTheme);
-
-                const metaCap = doc.createElement('meta');
-                metaCap.name = 'mobile-web-app-capable';
-                metaCap.content = 'yes';
-                doc.head.appendChild(metaCap);
-                {icon_link}
-            }}
-        }})();
-        </script>
-        """,
-        height=0,
-    )
-
-
-inyectar_pwa_movil()
-
-st.markdown(
-    """
-    <style>
-    @media (max-width: 768px) {
-        .block-container {
-            padding-top: 1.1rem !important;
-            padding-left: 0.75rem !important;
-            padding-right: 0.75rem !important;
-        }
-        div[data-testid="stMetricValue"] {
-            font-size: 1.35rem !important;
-        }
-        button[kind="primary"], button[kind="secondary"] {
-            min-height: 44px !important;
-        }
-    }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
-
-
-# ---------------------------------------------------------
-# PANTALLA DE INICIO DE SESIÓN Y REGISTRO
+# ESTADO DE SESIÓN INICIAL
 # ---------------------------------------------------------
 if "autenticado" not in st.session_state:
     st.session_state["autenticado"] = False
-if "usuario_correo" not in st.session_state:
-    st.session_state["usuario_correo"] = ""
+if "usuario_actual" not in st.session_state:
+    st.session_state["usuario_actual"] = None
+if "consulta_capu" not in st.session_state:
+    st.session_state["consulta_capu"] = ""
+if "respuesta_capu" not in st.session_state:
+    st.session_state["respuesta_capu"] = ""
+if "gesto_gemini" not in st.session_state:
+    st.session_state["gesto_gemini"] = ""
+if "borrador_voz" not in st.session_state:
+    st.session_state["borrador_voz"] = None
 
+
+# ---------------------------------------------------------
+# PÁGINA 1: INICIO DE SESIÓN / REGISTRO
+# ---------------------------------------------------------
 if not st.session_state["autenticado"]:
-    st.markdown("## 🐱 FinanzaPro")
-    st.caption("Control financiero personal, tarjetas, cuotas, préstamos y asistente Capu.")
+    mostrar_hero_capu(usuario_nombre="Invitado")
+    st.title("🐱 Acceso al Sistema de Control Financiero")
+    st.markdown("¡Miau! Inicia sesión o crea tu cuenta para que **Capuchino** organice tus cuentas, tarjetas y préstamos.")
 
     tab_login, tab_registro = st.tabs(["🔑 Iniciar Sesión", "📝 Crear Cuenta"])
-    usuarios_db = cargar_usuarios()
+    usuarios = cargar_usuarios()
 
     with tab_login:
         with st.form("form_login", clear_on_submit=False):
-            login_correo = st.text_input("Correo electrónico:", placeholder="tu@correo.com").lower().strip()
-            login_pass = st.text_input("Contraseña:", type="password")
-            btn_login = st.form_submit_button("Entrar a mi cuenta", type="primary", use_container_width=True)
+            login_correo = st.text_input("Correo Electrónico:", key="login_email").lower().strip()
+            login_pass = st.text_input("Contraseña:", type="password", key="login_pass")
+            btn_login = st.form_submit_button("Iniciar Sesión", type="primary")
 
         if btn_login:
-            user_reg = usuarios_db.get(login_correo)
-            pass_guardada = (
-                user_reg.get("password_hash")
-                or user_reg.get("password")
-                or ""
-            ) if user_reg else ""
-            if user_reg and verificar_password_seguro(login_pass, pass_guardada):
+            if login_correo in usuarios and verificar_password(login_pass, usuarios[login_correo]["password"]):
+                if "$" not in usuarios[login_correo]["password"]:
+                    usuarios[login_correo]["password"] = hash_password(login_pass)
+                    guardar_usuarios(usuarios)
+
                 st.session_state["autenticado"] = True
-                st.session_state["usuario_correo"] = login_correo
-                datos_u = cargar_datos_usuario(login_correo, user_reg.get("nombre", "Usuario"))
-                st.session_state["usuario"] = datos_u["usuario"]
+                st.session_state["usuario_actual"] = login_correo
+                datos_u = cargar_datos_usuario(login_correo)
+                st.session_state["datos_gastos"] = datos_u["gastos"]
+                st.session_state["datos_ingresos"] = datos_u["ingresos"]
+                st.session_state["prestamos"] = datos_u["prestamos"]
+                st.session_state["config_modulos"] = datos_u["config_modulos"]
+                st.session_state["tarjetas"] = datos_u["tarjetas"]
                 st.session_state["ingreso_base"] = datos_u["ingreso_base"]
                 st.session_state["porcentaje_gasto"] = datos_u["porcentaje_gasto"]
                 st.session_state["extras_al_ahorro"] = datos_u["extras_al_ahorro"]
-                st.session_state["tarjetas"] = datos_u["tarjetas"]
-                st.session_state["gastos"] = datos_u["gastos"]
-                st.session_state["ingresos"] = datos_u["ingresos"]
-                st.session_state["prestamos"] = datos_u["prestamos"]
-                st.session_state["datos_cargados"] = True
                 st.rerun()
             else:
                 st.error("Correo o contraseña incorrectos.")
 
     with tab_registro:
         with st.form("form_registro", clear_on_submit=False):
-            reg_nombre = st.text_input("Nombre o alias:", placeholder="Ej. Jose Machado")
-            reg_correo = st.text_input("Correo electrónico:", placeholder="tu@correo.com").lower().strip()
-            reg_pass = st.text_input("Crea una contraseña (mín. 4 caracteres):", type="password")
-            reg_pass_2 = st.text_input("Repite tu contraseña:", type="password")
-            btn_reg = st.form_submit_button("Crear Cuenta y Entrar", type="primary", use_container_width=True)
+            reg_nombre = st.text_input("Nombre y Apellido:", key="reg_nombre")
+            reg_correo = st.text_input("Correo Electrónico:", key="reg_email").lower().strip()
+            reg_pass = st.text_input("Contraseña:", type="password", key="reg_pass")
+            reg_pass_conf = st.text_input("Confirmar Contraseña:", type="password", key="reg_pass_conf")
+            btn_registro = st.form_submit_button("Crear Cuenta", type="primary")
 
-        if btn_reg:
-            if not reg_nombre.strip() or "@" not in reg_correo or len(reg_pass) < 4:
-                st.error("Ingresa tu nombre, un correo válido y una contraseña de al menos 4 caracteres.")
-            elif reg_pass != reg_pass_2:
+        if btn_registro:
+            if not reg_nombre.strip() or not reg_correo.strip() or not reg_pass:
+                st.error("Por favor completa todos los campos.")
+            elif reg_pass != reg_pass_conf:
                 st.error("Las contraseñas no coinciden.")
-            elif reg_correo in usuarios_db:
-                st.error("Ese correo ya está registrado. Inicia sesión en la pestaña anterior.")
+            elif reg_correo in usuarios:
+                st.error("Este correo electrónico ya está registrado.")
             else:
-                registrar_usuario_db(reg_correo, reg_nombre.strip(), reg_pass)
+                usuarios[reg_correo] = {
+                    "nombre": reg_nombre.strip(),
+                    "password": hash_password(reg_pass),
+                }
+                guardar_usuarios(usuarios)
                 st.session_state["autenticado"] = True
-                st.session_state["usuario_correo"] = reg_correo
-                st.session_state["usuario"] = reg_nombre.strip()
-                st.session_state["ingreso_base"] = 300.0
-                st.session_state["porcentaje_gasto"] = 80.0
-                st.session_state["extras_al_ahorro"] = True
-                st.session_state["tarjetas"] = tarjetas_por_defecto()
-                st.session_state["gastos"] = []
-                st.session_state["ingresos"] = []
+                st.session_state["usuario_actual"] = reg_correo
+                st.session_state["datos_gastos"] = []
+                st.session_state["datos_ingresos"] = []
                 st.session_state["prestamos"] = []
-                st.session_state["datos_cargados"] = True
-                guardar_datos()
-                st.success("¡Cuenta creada! Cargando tu panel...")
+                st.session_state["config_modulos"] = []
+                st.session_state["tarjetas"] = tarjetas_por_defecto()
+                st.session_state["ingreso_base"] = 0.0
+                st.session_state["porcentaje_gasto"] = 60
+                st.session_state["extras_al_ahorro"] = True
                 st.rerun()
 
-    st.info("💡 **Instalar como App:** Abre en Chrome (Android) o Safari (iPhone) y elige **Agregar a pantalla de inicio**.")
     st.stop()
 
 
 # ---------------------------------------------------------
-# GESTOS, IMÁGENES/GIFS, DICTADO SPEECH-TO-TEXT Y BURBUJA DE CAPU
+# PÁGINA 2: CONFIGURACIÓN INICIAL DE MÓDULOS Y TARJETAS
 # ---------------------------------------------------------
-RUTAS_GESTOS_CAPU = {
-    "caminando": [
-        "capu_caminando.gif", "assets/capu_caminando.gif",
-        "capu_caminando.png", "capu_normal.jpeg", "assets/capu_normal.jpeg",
-    ],
-    "hablando": [
-        "capu_hablando.gif", "assets/capu_hablando.gif",
-        "capu_hablando.png", "capu_hablando.jpeg", "assets/capu_hablando.jpeg",
-    ],
-    "curioso": [
-        "capu_curioso.gif", "assets/capu_curioso.gif",
-        "capu_curioso.png", "capu_normal.jpeg", "assets/capu_normal.jpeg",
-    ],
-    "molesto": [
-        "capu_molesto.gif", "assets/capu_molesto.gif",
-        "capu_molesto.png", "capu_alerta.jpeg", "assets/capu_alerta.jpeg",
-    ],
-}
+usuarios = cargar_usuarios()
+nombre_usuario = usuarios.get(st.session_state["usuario_actual"], {}).get("nombre", "Usuario")
 
+if not st.session_state.get("config_modulos"):
+    mostrar_hero_capu(usuario_nombre=nombre_usuario)
+    st.title(f"🐱 ¡Bienvenido a tu Sistema de Control Financiero, {nombre_usuario}!")
+    st.markdown("### 🛠️ Personaliza tus módulos y tarjetas de crédito")
 
-def buscar_medio_capu(gesto: str):
-    candidatos = RUTAS_GESTOS_CAPU.get(gesto, []) + RUTAS_GESTOS_CAPU["caminando"]
-    for ruta in candidatos:
-        if os.path.exists(ruta):
-            ext = os.path.splitext(ruta)[1].lower()
-            es_gif = ext == ".gif"
-            mime = (
-                "image/gif"
-                if es_gif
-                else ("image/png" if ext == ".png" else "image/jpeg")
+    c1, c2 = st.columns(2)
+    with c1:
+        mod_credito = st.checkbox("💳 Tarjetas de Crédito", value=True)
+        mod_debito = st.checkbox("🏦 Tarjetas de Débito / Cuentas", value=True)
+        mod_efectivo = st.checkbox("💵 Pagos en Efectivo", value=True)
+    with c2:
+        mod_transf = st.checkbox("🔄 Transferencias Bancarias", value=True)
+        mod_recurrentes = st.checkbox("🔁 Pagos Recurrentes Fijos", value=True)
+        mod_prestamos = st.checkbox("🤝 Préstamos (Recibidos y Otorgados)", value=True)
+
+    tarjetas_actuales = st.session_state.get("tarjetas") or tarjetas_por_defecto()
+    tarjetas_edit = []
+    if mod_credito:
+        st.markdown("---")
+        st.subheader("💳 Tarjetas de Crédito (Corte, Pago y Máximo a Pagar)")
+        num_t = st.number_input("Cantidad de tarjetas:", min_value=1, max_value=10, value=len(tarjetas_actuales))
+        for i in range(int(num_t)):
+            base_t = tarjetas_actuales[i] if i < len(tarjetas_actuales) else {"nombre": f"Tarjeta {i+1}", "dia_corte": 19, "dia_pago": 10, "maximo_pagar": 400.0}
+            tc1, tc2, tc3, tc4 = st.columns(4)
+            with tc1:
+                tn = st.text_input("Nombre:", value=base_t.get("nombre", f"Tarjeta {i+1}"), key=f"cfg_tn_{i}")
+            with tc2:
+                tdc = st.number_input("Día Corte:", min_value=1, max_value=31, value=int(base_t.get("dia_corte", 19)), key=f"cfg_tdc_{i}")
+            with tc3:
+                tdp = st.number_input("Día Pago:", min_value=1, max_value=31, value=int(base_t.get("dia_pago", 10)), key=f"cfg_tdp_{i}")
+            with tc4:
+                tmax = st.number_input("Máximo a Pagar ($):", min_value=0.0, step=25.0, value=float(base_t.get("maximo_pagar", 400.0)), key=f"cfg_tmax_{i}")
+            tarjetas_edit.append({"nombre": tn.strip() or f"Tarjeta {i+1}", "dia_corte": int(tdc), "dia_pago": int(tdp), "maximo_pagar": float(tmax)})
+
+    if st.button("🚀 Guardar Perfil y Continuar", type="primary"):
+        mods = []
+        if mod_credito:
+            mods.append("Tarjetas de Crédito")
+        if mod_debito:
+            mods.append("Tarjetas de Débito")
+        if mod_efectivo:
+            mods.append("Pagos en Efectivo")
+        if mod_transf:
+            mods.append("Transferencias")
+        if mod_recurrentes:
+            mods.append("Pagos Recurrentes")
+        if mod_prestamos:
+            mods.append("Préstamos")
+
+        if not mods:
+            st.warning("Selecciona al menos un módulo.")
+        else:
+            st.session_state["config_modulos"] = mods
+            st.session_state["tarjetas"] = tarjetas_edit
+            guardar_datos_usuario(
+                st.session_state["usuario_actual"],
+                st.session_state["datos_gastos"],
+                st.session_state["datos_ingresos"],
+                st.session_state["config_modulos"],
+                st.session_state["tarjetas"],
+                prestamos=st.session_state.get("prestamos", []),
+                reglas={
+                    "ingreso_base": st.session_state.get("ingreso_base", 0.0),
+                    "porcentaje_gasto": st.session_state.get("porcentaje_gasto", 60),
+                    "extras_al_ahorro": st.session_state.get("extras_al_ahorro", True),
+                },
             )
-            with open(ruta, "rb") as f:
-                uri = f"data:{mime};base64," + base64.b64encode(f.read()).decode("utf-8")
-            return uri, es_gif
-    return "", False
+            st.rerun()
 
-
-def resolver_gesto_capu(
-    pregunta: str,
-    disponible_mes: float,
-    total_gastos_mes: float,
-    ingresos_mes_val: float,
-    alerta_tarjeta: bool = False,
-    gesto_gemini: str = "",
-) -> str:
-    if disponible_mes < 0 or alerta_tarjeta:
-        return "molesto"
-
-    g_gem = normalizar_texto(gesto_gemini)
-    if g_gem in ("caminando", "hablando", "curioso", "molesto"):
-        return g_gem
-
-    p = normalizar_texto(pregunta)
-    if p:
-        palabras_molesto = ["pasado", "excedi", "deuda", "error", "mal", "caro", "problema", "alerta"]
-        palabras_curioso = ["cuanto", "como", "que pasa", "iva", "solca", "cuota", "ahorrar", "alcanza", "puedo", "tarjeta", "corte", "prestamo"]
-        if any(w in p for w in palabras_molesto):
-            return "molesto"
-        if any(w in p for w in palabras_curioso):
-            return "curioso"
-        return "hablando"
-
-    if total_gastos_mes > 0 or ingresos_mes_val > 0:
-        return "hablando"
-    return "caminando"
-
-
-def _respuesta_local_respaldo(pregunta: str, contexto: dict) -> str:
-    p = normalizar_texto(pregunta)
-    mes = contexto["mes_nombre"]
-    gastos = contexto["total_gastos_mes"]
-    limite = contexto["limite_gasto_mensual"]
-    disp = contexto["disponible_mes"]
-    quincena = contexto["limite_gasto_quincenal"]
-    ahorro = contexto["ahorro_proyectado_mes"]
-    iva = contexto["total_iva_mes"]
-    solca = contexto["total_solca_mes"]
-
-    if "prestamo" in p or "debo" in p or "deben" in p:
-        return (
-            f"¡Miau! En préstamos tienes ${contexto['prestamos_por_cobrar']:,.2f} pendientes por cobrar "
-            f"y ${contexto['prestamos_por_pagar']:,.2f} pendientes por pagar."
-        )
-    if "tarjeta" in p or "corte" in p or "maximo" in p:
-        resumen_t = ", ".join(
-            f"{t['nombre']} (usado ${t['consumo_actual']:,.2f} / máx ${t['maximo_pagar']:,.2f}, corte día {t['dia_corte']})"
-            for t in contexto["tarjetas_detalle"]
-        )
-        return f"¡Miau! Estado de tus tarjetas en {mes}: {resumen_t or 'sin tarjetas configuradas'}."
-    if "quincena" in p or "quincenal" in p:
-        return (
-            f"¡Miau! En {mes} tu tope quincenal de gasto es ${quincena:,.2f} "
-            f"(sobre un límite mensual de ${limite:,.2f}). Te quedan ${disp:,.2f} disponibles en el mes."
-        )
-    if "iva" in p or "solca" in p:
-        return (
-            f"¡Miau! En {mes} llevas ${iva:,.2f} acumulados en IVA (15%) y "
-            f"${solca:,.2f} en SOLCA (0.5%) dentro de tus ${gastos:,.2f} de gastos."
-        )
-    if "ahorr" in p or "extra" in p:
-        return (
-            f"¡Miau! Tu meta de ahorro proyectada para {mes} es ${ahorro:,.2f}, "
-            f"incluyendo tus trabajos extras (${contexto['extras_mes']:,.2f})."
-        )
-    if disp < 0:
-        return (
-            f"¡Miau! Ojo en {mes}: llevas ${gastos:,.2f} en gastos y superaste tu cupo "
-            f"de ${limite:,.2f} por ${abs(disp):,.2f}. Toca frenar compras no urgentes."
-        )
-    return (
-        f"¡Miau! En {mes} llevas ${gastos:,.2f} de gastos, te quedan ${disp:,.2f} "
-        f"disponibles de tu cupo (${limite:,.2f}) y vas con ${ahorro:,.2f} de ahorro proyectado."
-    )
-
-
-def responder_consulta_capu(pregunta: str, contexto: dict):
-    api_key = obtener_api_key_gemini()
-    if not genai or not types or not api_key:
-        texto_fb = _respuesta_local_respaldo(pregunta, contexto)
-        gesto_fb = resolver_gesto_capu(
-            pregunta,
-            contexto["disponible_mes"],
-            contexto["total_gastos_mes"],
-            contexto["total_ingresos_mes"],
-            contexto["alerta_tarjeta"],
-        )
-        return texto_fb, gesto_fb
-
-    detalle_tarjetas_txt = "\n".join(
-        f"  * {t['nombre']}: usado ${t['consumo_actual']:,.2f} de máximo ${t['maximo_pagar']:,.2f} "
-        f"(corte día {t['dia_corte']}, pago día {t['dia_pago']})"
-        for t in contexto["tarjetas_detalle"]
-    ) or "  * Ninguna configurada"
-
-    prompt_usuario = (
-        f"Datos financieros de {contexto['usuario']} en {contexto['mes_nombre']} {contexto['anio_sel']}:\n"
-        f"- Ingreso base mensual: ${contexto['ingreso_base']:,.2f}\n"
-        f"- Total ingresos del mes (base + registrados): ${contexto['total_ingresos_mes']:,.2f}\n"
-        f"- Trabajos extras del mes: ${contexto['extras_mes']:,.2f}\n"
-        f"- Límite de gasto mensual: ${contexto['limite_gasto_mensual']:,.2f}\n"
-        f"- Límite de gasto quincenal: ${contexto['limite_gasto_quincenal']:,.2f}\n"
-        f"- Gastos proyectados del mes: ${contexto['total_gastos_mes']:,.2f}\n"
-        f"- Disponible del cupo mensual: ${contexto['disponible_mes']:,.2f}\n"
-        f"- Balance neto (Ingresos - Gastos): ${contexto['balance_neto']:,.2f}\n"
-        f"- Meta de ahorro proyectada: ${contexto['ahorro_proyectado_mes']:,.2f}\n"
-        f"- IVA (15%) acumulado: ${contexto['total_iva_mes']:,.2f}\n"
-        f"- SOLCA (0.5%) acumulado: ${contexto['total_solca_mes']:,.2f}\n"
-        f"- Préstamos pendientes por cobrar (que presté): ${contexto['prestamos_por_cobrar']:,.2f}\n"
-        f"- Préstamos pendientes por pagar (que recibí): ${contexto['prestamos_por_pagar']:,.2f}\n"
-        f"- Tarjetas de crédito:\n{detalle_tarjetas_txt}\n\n"
-        f"Pregunta del usuario: {pregunta}"
-    )
-
-    instruccion_sistema = (
-        "Eres Capu, un gato siamés asistente de control financiero personal en FinanzaPro. "
-        "Responde en español, de forma clara, cercana y práctica, basándote en los números, préstamos y tarjetas entregados. "
-        "No des asesoría financiera profesional certificada ni prometas rendimientos. "
-        "Devuelve ÚNICAMENTE un JSON válido con dos claves: "
-        '{"gesto": "hablando|curioso|molesto", "respuesta": "texto breve para la burbuja empezando con ¡Miau!"}'
-    )
-
-    try:
-        client = genai.Client(api_key=api_key)
-        response = client.models.generate_content(
-            model=MODELO_GEMINI,
-            contents=prompt_usuario,
-            config=types.GenerateContentConfig(
-                system_instruction=instruccion_sistema,
-                temperature=0.4,
-                response_mime_type="application/json",
-            ),
-        )
-        raw_text = (response.text or "").strip()
-        data = json.loads(raw_text)
-        respuesta_txt = str(data.get("respuesta", "")).strip() or raw_text
-        gesto_txt = normalizar_texto(data.get("gesto", "hablando"))
-        if gesto_txt not in ("caminando", "hablando", "curioso", "molesto"):
-            gesto_txt = resolver_gesto_capu(
-                pregunta,
-                contexto["disponible_mes"],
-                contexto["total_gastos_mes"],
-                contexto["total_ingresos_mes"],
-                contexto["alerta_tarjeta"],
-            )
-        return respuesta_txt, gesto_txt
-    except Exception:
-        texto_fb = _respuesta_local_respaldo(pregunta, contexto)
-        gesto_fb = resolver_gesto_capu(
-            pregunta,
-            contexto["disponible_mes"],
-            contexto["total_gastos_mes"],
-            contexto["total_ingresos_mes"],
-            contexto["alerta_tarjeta"],
-        )
-        return texto_fb, gesto_fb
-
-
-def interpretar_dictado_gasto(frase: str, tarjetas_lista: list, meses_lista: list) -> dict:
-    texto = (frase or "").strip()
-    norm = normalizar_texto(texto)
-
-    montos = re.findall(r"\d+(?:[.,]\d{1,2})?", texto.replace("$", ""))
-    monto_val = 0.0
-    if montos:
-        try:
-            monto_val = float(montos[0].replace(",", "."))
-        except Exception:
-            monto_val = 0.0
-
-    cuotas_val = 1
-    m_cuotas = re.search(r"(?:a\s+|en\s+|de\s+)?(\d{1,3})\s*(?:meses|cuotas|plazos)", norm)
-    if m_cuotas:
-        cuotas_val = max(1, min(120, int(m_cuotas.group(1))))
-
-    medio_elegido = "💵 Efectivo / Transferencia"
-    for t in tarjetas_lista:
-        if normalizar_texto(t.get("nombre", "")) and normalizar_texto(t["nombre"]) in norm:
-            medio_elegido = f"💳 {t['nombre']} (Corte día {t['dia_corte']})"
-            break
-    if medio_elegido == "💵 Efectivo / Transferencia" and (
-        "recurrente" in norm or "netflix" in norm or "suscripcion" in norm
-    ):
-        medio_elegido = "🔄 Pago Recurrente Mensual"
-
-    iva_sugerido = "Sin IVA / Exento"
-    if "iva" in norm:
-        iva_sugerido = "Ya incluye IVA" if "con iva" in norm or "incluye iva" in norm else "Sumar IVA (15%)"
-
-    concepto_limpio = re.sub(
-        r"\b(capu|capuchino|hoy|hice|una|compra|gaste|pague|en|por|de|a|meses|cuotas|diferido|con|la|tarjeta|dolares|usd|iva|incluye|mas|sin)\b",
-        " ",
-        norm,
-    )
-    concepto_limpio = re.sub(r"\d+(?:[.,]\d{1,2})?", " ", concepto_limpio)
-    concepto_limpio = " ".join(concepto_limpio.split()).title() or "Compra por voz"
-
-    api_key = obtener_api_key_gemini()
-    if genai and types and api_key and texto:
-        nombres_t = [t.get("nombre", "") for t in tarjetas_lista]
-        prompt = (
-            f"Texto dictado por voz (Speech-to-Text): '{texto}'\n"
-            f"Tarjetas disponibles: {nombres_t}\n"
-            f"Meses válidos: {meses_lista}\n"
-            "Desglosa el dictado para rellenar el formulario de gastos y devuelve ÚNICAMENTE JSON válido con estas claves:\n"
-            '{"concepto": "texto limpio del lugar o producto", "monto": 0.0, "cuotas": 1, '
-            '"es_recurrente": false, "tarjeta_o_medio": "nombre exacto de tarjeta o Efectivo", '
-            '"iva": "Sin IVA / Exento | Ya incluye IVA | Sumar IVA (15%)"}'
-        )
-        try:
-            client = genai.Client(api_key=api_key)
-            resp = client.models.generate_content(
-                model=MODELO_GEMINI,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    temperature=0.1,
-                    response_mime_type="application/json",
-                ),
-            )
-            parsed = json.loads((resp.text or "{}").strip())
-            if parsed.get("concepto"):
-                concepto_limpio = str(parsed["concepto"]).strip()
-            if parsed.get("monto") is not None:
-                monto_val = max(0.0, float(parsed["monto"]))
-            if parsed.get("cuotas") is not None:
-                cuotas_val = max(1, min(120, int(parsed["cuotas"])))
-            t_sug = normalizar_texto(parsed.get("tarjeta_o_medio", ""))
-            for t in tarjetas_lista:
-                if normalizar_texto(t.get("nombre", "")) in t_sug or t_sug in normalizar_texto(t.get("nombre", "")):
-                    medio_elegido = f"💳 {t['nombre']} (Corte día {t['dia_corte']})"
-                    break
-            if bool(parsed.get("es_recurrente", False)):
-                medio_elegido = "🔄 Pago Recurrente Mensual"
-            iva_gem = str(parsed.get("iva", "")).strip()
-            if iva_gem in ("Sin IVA / Exento", "Ya incluye IVA", "Sumar IVA (15%)"):
-                iva_sugerido = iva_gem
-        except Exception:
-            pass
-
-    return {
-        "texto_original": texto,
-        "concepto": concepto_limpio,
-        "monto": round(monto_val, 2),
-        "cuotas": cuotas_val,
-        "medio_pago": medio_elegido,
-        "iva": iva_sugerido,
-    }
-
-
-def componente_voz_capu_gasto():
-    html_voz = """
-    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0 6px 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
-      <button type="button" id="btn-voz-gasto"
-        style="padding:10px 16px;border-radius:10px;border:1px solid #0f172a;background:#0d1c32;color:#ffffff;font-weight:600;font-size:13.5px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
-        🎙️ Dictar por voz (Speech-to-Text)
-      </button>
-      <span id="estado-voz-gasto" style="font-size:12.5px;color:#475569;"></span>
-    </div>
-    <script>
-      const btn = document.getElementById("btn-voz-gasto");
-      const estado = document.getElementById("estado-voz-gasto");
-      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-
-      if (!SR) {
-        estado.textContent = "Este navegador no soporta Speech-to-Text; escribe la frase abajo y pulsa 'Desglosar con IA'.";
-        btn.disabled = true;
-        btn.style.opacity = "0.55";
-      } else {
-        btn.onclick = () => {
-          const rec = new SR();
-          rec.lang = "es-EC";
-          rec.interimResults = false;
-          rec.maxAlternatives = 1;
-          btn.disabled = true;
-          btn.textContent = "🔴 Escuchando...";
-          estado.textContent = "Habla ahora (ej. 'Compré en Supermaxi 45 dólares a 3 meses con Pacificard')...";
-          rec.start();
-
-          rec.onresult = (event) => {
-            const dicho = event.results[0][0].transcript;
-            estado.textContent = 'Texto capturado: "' + dicho + '". Enviando a Capu IA...';
-            const parentUrl = new URL(window.parent.location.href);
-            parentUrl.searchParams.set("voz_capu", dicho);
-            window.parent.location.href = parentUrl.toString();
-          };
-
-          rec.onerror = (e) => {
-            btn.disabled = false;
-            btn.textContent = "🎙️ Dictar por voz (Speech-to-Text)";
-            estado.textContent = "No se pudo capturar voz (" + e.error + "). Revisa permiso de micrófono o escribe abajo.";
-          };
-
-          rec.onend = () => {
-            btn.disabled = false;
-            btn.textContent = "🎙️ Dictar por voz (Speech-to-Text)";
-          };
-        };
-      }
-    </script>
-    """
-    components.html(html_voz, height=58)
-
-
-def calcular_avisos_y_cuotas_finales(gastos_lista: list, tarjetas_lista: list, meses_lista: list, hoy: date):
-    avisos_5_dias = []
-    for t in tarjetas_lista:
-        nombre_t = t.get("nombre", "Tarjeta")
-        dia_corte = int(t.get("dia_corte", 19))
-        dia_pago = int(t.get("dia_pago", 10))
-        dif_corte = (dia_corte - hoy.day + 31) % 31
-        dif_pago = (dia_pago - hoy.day + 31) % 31
-
-        if 0 <= dif_corte <= 5:
-            etq = "hoy" if dif_corte == 0 else f"en {dif_corte} día(s)"
-            avisos_5_dias.append(f"Corte de **{nombre_t}** {etq} (día {dia_corte}).")
-        if 0 <= dif_pago <= 5:
-            etq = "hoy" if dif_pago == 0 else f"en {dif_pago} día(s)"
-            avisos_5_dias.append(f"Límite de pago de **{nombre_t}** {etq} (día {dia_pago}).")
-
-    resumen_cuotas = []
-    for g in gastos_lista:
-        ctot = int(g.get("Cuotas Totales", 1))
-        cact = int(g.get("Cuota Actual", 1))
-        if ctot > 1:
-            restantes = max(0, ctot - cact)
-            fecha_str = g.get("fecha_inicio") or ""
-            fin_txt = ""
-            if fecha_str:
-                try:
-                    f_ini = datetime.strptime(fecha_str, "%Y-%m-%d").date()
-                    delta_fin = (ctot - cact) + ((hoy.year - f_ini.year) * 12 + (hoy.month - f_ini.month))
-                    an_fin, ms_fin = sumar_meses(hoy.year, hoy.month, max(0, delta_fin))
-                    fin_txt = f" — cuota final aprox. en {meses_lista[ms_fin - 1]} {an_fin}"
-                except Exception:
-                    fin_txt = ""
-            resumen_cuotas.append(
-                f"**{g.get('Concepto', 'Gasto')}**: cuota {cact}/{ctot} ({restantes} restante(s)){fin_txt}."
-            )
-
-    return avisos_5_dias, resumen_cuotas
-
-
-def mostrar_capu_burbuja(mensaje: str, gesto: str = "caminando"):
-    img_uri, es_gif = buscar_medio_capu(gesto)
-
-    if es_gif:
-        anim_css = "none"
-    else:
-        anim_css = {
-            "caminando": "caminarPaso 2.8s ease-in-out infinite alternate",
-            "hablando": "hablarSalto 0.85s ease-in-out infinite",
-            "curioso": "curiosoInclinar 1.6s ease-in-out infinite",
-            "molesto": "molestoSacudida 0.45s ease-in-out infinite",
-        }.get(gesto, "caminarPaso 2.8s ease-in-out infinite alternate")
-
-    color_gesto = {
-        "caminando": "#d97706",
-        "hablando": "#059669",
-        "curioso": "#2563eb",
-        "molesto": "#dc2626",
-    }.get(gesto, "#d97706")
-
-    html_capu = f"""
-    <style>
-      * {{ box-sizing: border-box; }}
-      body {{ margin: 0; padding: 0; background: transparent; }}
-      .capu-escenario {{
-        display: flex;
-        align-items: center;
-        gap: 14px;
-        padding: 12px 14px;
-        background: linear-gradient(135deg, #fffbeb 0%, #f8fafc 100%);
-        border: 1.5px solid #cbd5e1;
-        border-radius: 14px;
-        overflow: hidden;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      }}
-      .capu-carril {{
-        width: 115px;
-        flex-shrink: 0;
-        display: flex;
-        align-items: center;
-      }}
-      .capu-movil {{
-        animation: {anim_css};
-      }}
-      .capu-foto {{
-        width: 72px;
-        height: 72px;
-        border-radius: 50%;
-        object-fit: cover;
-        border: 3px solid {color_gesto};
-        background: #fef3c7;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 38px;
-        box-shadow: 0 4px 10px rgba(15, 23, 42, 0.12);
-      }}
-      .capu-burbuja {{
-        position: relative;
-        flex: 1;
-        min-width: 0;
-        background: #ffffff;
-        border: 2px solid #0f172a;
-        border-radius: 14px;
-        padding: 10px 14px;
-        color: #0f172a;
-        font-size: 14px;
-        line-height: 1.4;
-        box-shadow: 0 3px 10px rgba(15, 23, 42, 0.08);
-      }}
-      .capu-burbuja::before {{
-        content: "";
-        position: absolute;
-        left: -11px;
-        top: 18px;
-        border-width: 7px 11px 7px 0;
-        border-style: solid;
-        border-color: transparent #0f172a transparent transparent;
-      }}
-      .capu-badge {{
-        display: inline-block;
-        font-size: 10px;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.05em;
-        color: {color_gesto};
-        margin-bottom: 3px;
-      }}
-      @media (max-width: 560px) {{
-        .capu-escenario {{
-          flex-direction: column;
-          align-items: flex-start;
-          gap: 10px;
-          padding: 12px;
-        }}
-        .capu-carril {{
-          width: 100%;
-        }}
-        .capu-foto {{
-          width: 60px;
-          height: 60px;
-          font-size: 32px;
-        }}
-        .capu-burbuja {{
-          width: 100%;
-          font-size: 13.5px;
-        }}
-        .capu-burbuja::before {{
-          display: none;
-        }}
-      }}
-      @keyframes caminarPaso {{
-        0%   {{ transform: translateX(0px) translateY(0px); }}
-        50%  {{ transform: translateX(18px) translateY(-4px); }}
-        100% {{ transform: translateX(34px) translateY(0px); }}
-      }}
-      @keyframes hablarSalto {{
-        0%, 100% {{ transform: translateY(0px) scale(1); }}
-        50%      {{ transform: translateY(-6px) scale(1.03); }}
-      }}
-      @keyframes curiosoInclinar {{
-        0%, 100% {{ transform: rotate(0deg) scale(1); }}
-        50%      {{ transform: rotate(8deg) scale(1.03); }}
-      }}
-      @keyframes molestoSacudida {{
-        0%, 100% {{ transform: translateX(0px) rotate(0deg); }}
-        25%      {{ transform: translateX(-4px) rotate(-3deg); }}
-        75%      {{ transform: translateX(4px) rotate(3deg); }}
-      }}
-    </style>
-
-    <div class="capu-escenario">
-      <div class="capu-carril">
-        <div class="capu-movil">
-          {f'<img class="capu-foto" src="{img_uri}" alt="Capu {gesto}"/>' if img_uri else '<div class="capu-foto">🐱</div>'}
-        </div>
-      </div>
-      <div class="capu-burbuja">
-        <div class="capu-badge">Capu • {gesto}</div>
-        <div id="capu-texto-animado"></div>
-      </div>
-    </div>
-
-    <script>
-      const texto = {json.dumps(mensaje)};
-      const destino = document.getElementById("capu-texto-animado");
-      let idx = 0;
-      function tipear() {{
-        if (idx <= texto.length) {{
-          destino.textContent = texto.slice(0, idx);
-          idx++;
-          setTimeout(tipear, 16);
-        }}
-      }}
-      tipear();
-    </script>
-    """
-    alto_burbuja = max(175, 145 + (len(mensaje) // 55) * 24)
-    components.html(html_capu, height=alto_burbuja)
+    st.stop()
 
 
 # ---------------------------------------------------------
-# GENERADOR DE REPORTE PDF ACTUALIZADO (CON TARJETAS Y PRÉSTAMOS)
+# BARRA LATERAL Y PERÍODO ACTIVO
 # ---------------------------------------------------------
-def generar_pdf_reporte(
-    usuario: str,
-    mes_nombre: str,
-    anio_sel: int,
-    total_ingresos_mes: float,
-    total_gastos_mes: float,
-    balance_neto: float,
-    limite_gasto_mensual: float,
-    disponible_mes: float,
-    ahorro_proyectado_mes: float,
-    total_iva_mes: float,
-    total_solca_mes: float,
-    tarjetas_detalle: list,
-    gastos_proyectados: list,
-    prestamos_lista: list,
-) -> bytes:
-    buf_pdf = io.BytesIO()
-    pdf = canvas.Canvas(buf_pdf, pagesize=letter)
-    ancho, alto = letter
-
-    def dibujar_encabezado(pagina_num: int):
-        pdf.setFillColor(colors.HexColor("#0d1c32"))
-        pdf.rect(0, alto - 68, ancho, 68, fill=1, stroke=0)
-        pdf.setFillColor(colors.white)
-        pdf.setFont("Helvetica-Bold", 15)
-        pdf.drawString(42, alto - 34, f"FinanzaPro — Reporte Financiero ({mes_nombre} {anio_sel})")
-        pdf.setFont("Helvetica", 9.5)
-        pdf.drawString(
-            42,
-            alto - 52,
-            f"Usuario: {limpiar_texto_pdf(usuario)}  |  Generado: {ahora_local_str()}  |  Pag. {pagina_num}",
-        )
-        pdf.setFillColor(colors.black)
-
-    pagina = 1
-    dibujar_encabezado(pagina)
-    y = alto - 92
-
-    pdf.setFillColor(colors.HexColor("#f1f5f9"))
-    pdf.roundRect(42, y - 54, ancho - 84, 62, 6, fill=1, stroke=0)
-    pdf.setFillColor(colors.HexColor("#0f172a"))
-    pdf.setFont("Helvetica-Bold", 10)
-    pdf.drawString(54, y - 12, "RESUMEN DEL PERIODO")
-    pdf.setFont("Helvetica", 9.5)
-    pdf.drawString(
-        54,
-        y - 28,
-        f"Ingresos: ${total_ingresos_mes:,.2f}   |   Gastos: ${total_gastos_mes:,.2f}   |   Balance Neto: ${balance_neto:,.2f}",
-    )
-    pdf.drawString(
-        54,
-        y - 44,
-        f"Cupo Mensual: ${limite_gasto_mensual:,.2f}   |   Disponible: ${disponible_mes:,.2f}   |   "
-        f"Ahorro Meta: ${ahorro_proyectado_mes:,.2f}   |   IVA: ${total_iva_mes:,.2f}   |   SOLCA: ${total_solca_mes:,.2f}",
-    )
-    y -= 76
-
-    if tarjetas_detalle:
-        pdf.setFont("Helvetica-Bold", 10.5)
-        pdf.setFillColor(colors.HexColor("#0d1c32"))
-        pdf.drawString(42, y, "ESTADO DE TARJETAS DE CREDITO")
-        y -= 14
-        pdf.setFont("Helvetica", 9)
-        pdf.setFillColor(colors.black)
-        for td in tarjetas_detalle:
-            if y < 70:
-                pdf.showPage()
-                pagina += 1
-                dibujar_encabezado(pagina)
-                y = alto - 90
-            nombre_t = limpiar_texto_pdf(td["nombre"])
-            pdf.drawString(
-                52,
-                y,
-                f"• {nombre_t}: Usado ${td['consumo_actual']:,.2f} / Max. a pagar ${td['maximo_pagar']:,.2f} "
-                f"(Corte dia {td['dia_corte']} | Pago dia {td['dia_pago']})",
-            )
-            y -= 14
-        y -= 8
-
-    if y < 110:
-        pdf.showPage()
-        pagina += 1
-        dibujar_encabezado(pagina)
-        y = alto - 90
-
-    pdf.setFont("Helvetica-Bold", 10.5)
-    pdf.setFillColor(colors.HexColor("#0d1c32"))
-    pdf.drawString(42, y, "DETALLE DE GASTOS Y CUOTAS DEL MES")
-    y -= 16
-
-    pdf.setFillColor(colors.HexColor("#e2e8f0"))
-    pdf.rect(42, y - 4, ancho - 84, 16, fill=1, stroke=0)
-    pdf.setFillColor(colors.HexColor("#0f172a"))
-    pdf.setFont("Helvetica-Bold", 8.5)
-    pdf.drawString(48, y, "Concepto")
-    pdf.drawString(215, y, "Medio de Pago")
-    pdf.drawString(365, y, "Cuota")
-    pdf.drawString(445, y, "IVA/SOLCA")
-    pdf.drawString(515, y, "A Pagar")
-    y -= 16
-    pdf.setFont("Helvetica", 8.5)
-
-    if gastos_proyectados:
-        for gp in gastos_proyectados:
-            if y < 65:
-                pdf.showPage()
-                pagina += 1
-                dibujar_encabezado(pagina)
-                y = alto - 90
-                pdf.setFont("Helvetica", 8.5)
-            conc = limpiar_texto_pdf(gp.get("Concepto", ""))[:28]
-            med = limpiar_texto_pdf(gp.get("Medio de Pago", ""))[:24]
-            cuo = limpiar_texto_pdf(gp.get("Cuota Progreso", ""))[:15]
-            imp = float(gp.get("IVA (15%)", 0.0)) + float(gp.get("SOLCA (0.5%)", 0.0))
-            pag = float(gp.get("Monto a Pagar", 0.0))
-
-            pdf.drawString(48, y, conc)
-            pdf.drawString(215, y, med)
-            pdf.drawString(365, y, cuo)
-            pdf.drawString(445, y, f"${imp:,.2f}")
-            pdf.drawString(515, y, f"${pag:,.2f}")
-            pdf.setStrokeColor(colors.HexColor("#e2e8f0"))
-            pdf.line(42, y - 4, ancho - 42, y - 4)
-            y -= 15
-
-        pdf.setFont("Helvetica-Bold", 9)
-        pdf.drawString(410, y - 2, f"TOTAL GASTOS: ${total_gastos_mes:,.2f}")
-        y -= 22
-    else:
-        pdf.drawString(48, y, "Sin gastos registrados en este mes.")
-        y -= 20
-
-    if y < 120:
-        pdf.showPage()
-        pagina += 1
-        dibujar_encabezado(pagina)
-        y = alto - 90
-
-    pdf.setFont("Helvetica-Bold", 10.5)
-    pdf.setFillColor(colors.HexColor("#0d1c32"))
-    pdf.drawString(42, y, "REGISTRO DE PRESTAMOS (RECIBIDOS Y OTORGADOS)")
-    y -= 16
-
-    if prestamos_lista:
-        pdf.setFillColor(colors.HexColor("#e2e8f0"))
-        pdf.rect(42, y - 4, ancho - 84, 16, fill=1, stroke=0)
-        pdf.setFillColor(colors.HexColor("#0f172a"))
-        pdf.setFont("Helvetica-Bold", 8.5)
-        pdf.drawString(48, y, "Tipo")
-        pdf.drawString(135, y, "Persona / Entidad")
-        pdf.drawString(275, y, "Monto Total")
-        pdf.drawString(355, y, "Pagado")
-        pdf.drawString(425, y, "Pendiente")
-        pdf.drawString(495, y, "Estado")
-        y -= 16
-        pdf.setFont("Helvetica", 8.5)
-
-        for pr in prestamos_lista:
-            if y < 65:
-                pdf.showPage()
-                pagina += 1
-                dibujar_encabezado(pagina)
-                y = alto - 90
-                pdf.setFont("Helvetica", 8.5)
-
-            tipo_p = limpiar_texto_pdf(pr.get("Tipo", ""))[:15]
-            pers_p = limpiar_texto_pdf(pr.get("Persona", ""))[:22]
-            m_tot = float(pr.get("Monto_Total", 0.0))
-            m_pag = float(pr.get("Monto_Pagado", 0.0))
-            m_pen = max(0.0, m_tot - m_pag)
-            est_p = "Pagado" if (pr.get("Pagado") or m_pen <= 0.009) else "Pendiente"
-
-            pdf.drawString(48, y, tipo_p)
-            pdf.drawString(135, y, pers_p)
-            pdf.drawString(275, y, f"${m_tot:,.2f}")
-            pdf.drawString(355, y, f"${m_pag:,.2f}")
-            pdf.drawString(425, y, f"${m_pen:,.2f}")
-            pdf.drawString(495, y, est_p)
-            pdf.setStrokeColor(colors.HexColor("#e2e8f0"))
-            pdf.line(42, y - 4, ancho - 42, y - 4)
-            y -= 15
-    else:
-        pdf.setFont("Helvetica", 8.5)
-        pdf.setFillColor(colors.black)
-        pdf.drawString(48, y, "Sin prestamos registrados.")
-
-    pdf.save()
-    return buf_pdf.getvalue()
-
-
-# ---------------------------------------------------------
-# ESTADO INICIAL DE SESIÓN
-# ---------------------------------------------------------
-if "datos_cargados" not in st.session_state:
-    datos_ini = cargar_datos_usuario(st.session_state["usuario_correo"])
-    st.session_state["usuario"] = datos_ini["usuario"]
-    st.session_state["ingreso_base"] = datos_ini["ingreso_base"]
-    st.session_state["porcentaje_gasto"] = datos_ini["porcentaje_gasto"]
-    st.session_state["extras_al_ahorro"] = datos_ini["extras_al_ahorro"]
-    st.session_state["tarjetas"] = datos_ini["tarjetas"]
-    st.session_state["gastos"] = datos_ini["gastos"]
-    st.session_state["ingresos"] = datos_ini["ingresos"]
-    st.session_state["prestamos"] = datos_ini["prestamos"]
-    st.session_state["datos_cargados"] = True
-
-if "prestamos" not in st.session_state:
-    st.session_state["prestamos"] = []
-
-for k, v in {
-    "consulta_capu": "",
-    "respuesta_capu": "",
-    "gesto_gemini": "",
-    "borrador_voz": None,
-    "voz_frase_input": "",
-}.items():
-    if k not in st.session_state:
-        st.session_state[k] = v
-
-if "voz_capu" in st.query_params:
-    texto_q = str(st.query_params.get("voz_capu", "")).strip()
-    del st.query_params["voz_capu"]
-    if texto_q:
-        st.session_state["voz_frase_input"] = texto_q
-        st.session_state["borrador_voz"] = interpretar_dictado_gasto(
-            texto_q,
-            st.session_state["tarjetas"],
-            [
-                "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
-                "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
-            ],
-        )
-        b_tmp = st.session_state["borrador_voz"]
-        st.session_state["g_concepto"] = b_tmp["concepto"]
-        st.session_state["g_monto"] = float(b_tmp["monto"])
-        st.session_state["g_ctot"] = int(b_tmp["cuotas"])
-        st.session_state["g_medio"] = b_tmp["medio_pago"]
-        st.session_state["g_iva"] = b_tmp.get("iva", "Sin IVA / Exento")
-
-
-# ---------------------------------------------------------
-# SELECTOR RÁPIDO DE PERÍODO + BARRA LATERAL
-# ---------------------------------------------------------
-fecha_hoy = hoy_local()
-meses = [
+meses_es = [
     "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
     "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
 ]
-anios_disp = list(range(2026, 2036))
-idx_anio_def = anios_disp.index(fecha_hoy.year) if fecha_hoy.year in anios_disp else 0
+hoy = hoy_local()
 
-top_c1, top_c2, top_c3 = st.columns([2, 1.3, 1.2])
-with top_c1:
-    mes_idx = st.selectbox(
-        "📅 Mes:",
-        list(range(12)),
-        index=fecha_hoy.month - 1,
-        format_func=lambda i: meses[i],
-        key="mes_principal_movil",
-    )
-with top_c2:
-    anio_sel = st.selectbox("📆 Año:", anios_disp, index=idx_anio_def, key="anio_principal_movil")
-with top_c3:
-    st.write("")
-    if st.button("🚪 Salir", use_container_width=True):
-        st.session_state["autenticado"] = False
-        st.session_state["usuario_correo"] = ""
-        st.rerun()
+st.sidebar.title(f"👤 {nombre_usuario}")
+st.sidebar.caption(f"📧 {st.session_state['usuario_actual']}")
 
-mes_numero = mes_idx + 1
-mes_nombre = meses[mes_idx]
+if st.sidebar.button("⚙️ Reconfigurar Módulos y Tarjetas"):
+    st.session_state["config_modulos"] = []
+    st.rerun()
 
-st.sidebar.title(f"👤 {st.session_state['usuario']}")
-st.sidebar.caption(st.session_state["usuario_correo"])
-st.sidebar.caption(f"Zona horaria: America/Guayaquil ({fecha_hoy.isoformat()})")
+if st.sidebar.button("🚪 Cerrar Sesión"):
+    st.session_state["autenticado"] = False
+    st.session_state["usuario_actual"] = None
+    st.rerun()
+
 st.sidebar.markdown("---")
+st.sidebar.subheader("📅 Período")
+mes_idx = st.sidebar.selectbox("Mes:", list(range(12)), index=hoy.month - 1, format_func=lambda i: meses_es[i])
+mes_seleccionado = mes_idx + 1
+nombre_mes = meses_es[mes_idx]
+anio_seleccionado = st.sidebar.selectbox("Año:", list(range(2024, 2036)), index=max(0, min(11, hoy.year - 2024)))
 
-usuario_in = st.sidebar.text_input("Nombre visible:", value=st.session_state["usuario"])
-ingreso_base = st.sidebar.number_input(
-    "Ingreso mensual base ($):",
-    min_value=0.0,
-    value=float(st.session_state["ingreso_base"]),
-    step=10.0,
-)
-porcentaje_gasto = st.sidebar.slider(
-    "% Límite de gasto del ingreso base:",
-    min_value=10,
-    max_value=100,
-    value=int(st.session_state["porcentaje_gasto"]),
-    step=5,
-)
-extras_al_ahorro = st.sidebar.checkbox(
-    "Enviar 100% de ingresos extras al ahorro",
-    value=bool(st.session_state["extras_al_ahorro"]),
-)
+st.sidebar.markdown("---")
+st.sidebar.subheader("🎯 Presupuesto y Ahorro")
+ingreso_base = st.sidebar.number_input("Ingreso mensual base ($):", min_value=0.0, step=10.0, value=float(st.session_state.get("ingreso_base", 0.0)))
+porcentaje_gasto = st.sidebar.slider("% Límite de gasto base:", min_value=10, max_value=100, value=int(st.session_state.get("porcentaje_gasto", 60)), step=5)
+extras_al_ahorro = st.sidebar.checkbox("Enviar 100% de ingresos extras al ahorro", value=bool(st.session_state.get("extras_al_ahorro", True)))
 
 if (
-    usuario_in != st.session_state["usuario"]
-    or ingreso_base != st.session_state["ingreso_base"]
-    or porcentaje_gasto != st.session_state["porcentaje_gasto"]
-    or extras_al_ahorro != st.session_state["extras_al_ahorro"]
+    ingreso_base != st.session_state.get("ingreso_base")
+    or porcentaje_gasto != st.session_state.get("porcentaje_gasto")
+    or extras_al_ahorro != st.session_state.get("extras_al_ahorro")
 ):
-    st.session_state["usuario"] = usuario_in.strip() or "Usuario"
     st.session_state["ingreso_base"] = ingreso_base
     st.session_state["porcentaje_gasto"] = porcentaje_gasto
     st.session_state["extras_al_ahorro"] = extras_al_ahorro
-    guardar_datos()
+    guardar_datos_usuario(
+        st.session_state["usuario_actual"],
+        st.session_state["datos_gastos"],
+        st.session_state["datos_ingresos"],
+        st.session_state["config_modulos"],
+        st.session_state["tarjetas"],
+        prestamos=st.session_state.get("prestamos", []),
+        reglas={
+            "ingreso_base": ingreso_base,
+            "porcentaje_gasto": porcentaje_gasto,
+            "extras_al_ahorro": extras_al_ahorro,
+        },
+    )
 
 limite_gasto_mensual = ingreso_base * (porcentaje_gasto / 100.0)
 limite_gasto_quincenal = limite_gasto_mensual / 2.0
-ahorro_base_mensual = ingreso_base - limite_gasto_mensual
+ahorro_base_mensual = max(0.0, ingreso_base - limite_gasto_mensual)
 
-st.sidebar.markdown("---")
-st.sidebar.caption(f"Tope gasto mensual: **${limite_gasto_mensual:,.2f}**")
-st.sidebar.caption(f"Tope gasto quincenal: **${limite_gasto_quincenal:,.2f}**")
-st.sidebar.caption(f"Ahorro base mensual: **${ahorro_base_mensual:,.2f}**")
-
-st.sidebar.markdown("---")
-st.sidebar.subheader("💾 Respaldo de Datos")
-json_backup = json.dumps(
-    {
-        "usuario": st.session_state["usuario"],
-        "ingreso_base": st.session_state["ingreso_base"],
-        "porcentaje_gasto": st.session_state["porcentaje_gasto"],
-        "extras_al_ahorro": st.session_state["extras_al_ahorro"],
-        "tarjetas": st.session_state["tarjetas"],
-        "gastos": st.session_state["gastos"],
-        "ingresos": st.session_state["ingresos"],
-        "prestamos": st.session_state["prestamos"],
-    },
-    ensure_ascii=False,
-    indent=4,
-)
-st.sidebar.download_button(
-    "📥 Descargar Respaldo (.json)",
-    data=json_backup,
-    file_name=f"respaldo_finanzas_{mes_nombre.lower()}_{anio_sel}.json",
-    mime="application/json",
-    use_container_width=True,
-)
-archivo_subido = st.sidebar.file_uploader("📤 Restaurar desde .json", type=["json"])
-if archivo_subido is not None:
-    try:
-        datos_rest = json.load(archivo_subido)
-        st.session_state["usuario"] = datos_rest.get("usuario", st.session_state["usuario"])
-        st.session_state["ingreso_base"] = float(datos_rest.get("ingreso_base", 300.0))
-        st.session_state["porcentaje_gasto"] = float(datos_rest.get("porcentaje_gasto", 80.0))
-        st.session_state["extras_al_ahorro"] = bool(datos_rest.get("extras_al_ahorro", True))
-        if isinstance(datos_rest.get("tarjetas"), list):
-            st.session_state["tarjetas"] = datos_rest["tarjetas"]
-        st.session_state["gastos"] = datos_rest.get("gastos", [])
-        st.session_state["ingresos"] = datos_rest.get("ingresos", [])
-        st.session_state["prestamos"] = datos_rest.get("prestamos", [])
-        guardar_datos()
-        st.sidebar.success("¡Datos restaurados!")
-        st.rerun()
-    except Exception:
-        st.sidebar.error("Archivo JSON inválido.")
+st.sidebar.caption(f"Tope mensual: **${limite_gasto_mensual:,.2f}**")
+st.sidebar.caption(f"Tope quincenal: **${limite_gasto_quincenal:,.2f}**")
+st.sidebar.caption(f"Ahorro base: **${ahorro_base_mensual:,.2f}**")
 
 
 # ---------------------------------------------------------
-# CÁLCULOS, PROYECCIÓN DE CUOTAS, RECURRENTES Y PRÉSTAMOS
+# CÁLCULOS DEL MES (INGRESOS, GASTOS, IMPUESTOS, TARJETAS)
 # ---------------------------------------------------------
+ingresos_mes = [
+    i for i in st.session_state.get("datos_ingresos", [])
+    if str(i.get("Ciclo_Mes")) == str(mes_seleccionado) and str(i.get("Año")) == str(anio_seleccionado)
+]
+ingresos_registrados_mes = sum(float(i.get("Monto", 0.0)) for i in ingresos_mes)
+extras_mes = max(0.0, ingresos_registrados_mes - ingreso_base) if ingreso_base > 0 else ingresos_registrados_mes
+total_ingresos = ingreso_base + extras_mes if ingreso_base > 0 else ingresos_registrados_mes
+ahorro_proyectado_mes = ahorro_base_mensual + (extras_mes if extras_al_ahorro else 0.0)
+
 gastos_proyectados = []
-total_gastos_mes = 0.0
+total_gastos = 0.0
 total_iva_mes = 0.0
 total_solca_mes = 0.0
+consumo_por_tarjeta = {t.get("nombre", ""): 0.0 for t in st.session_state.get("tarjetas", [])}
 
-for g in st.session_state["gastos"]:
-    fecha_ini_str = g.get("fecha_inicio")
-    if fecha_ini_str:
-        try:
-            f_ini = datetime.strptime(fecha_ini_str, "%Y-%m-%d").date()
-        except Exception:
-            f_ini = date(int(g.get("Año", anio_sel)), mes_numero, 1)
+for g in st.session_state.get("datos_gastos", []):
+    f_inicio = datetime.strptime(g["fecha_inicio"], "%Y-%m-%d").date()
+    meses_diff = (anio_seleccionado - f_inicio.year) * 12 + (mes_seleccionado - f_inicio.month)
+    c_tot = max(1, int(g.get("cuota_total", 1)))
+    c_ini = max(1, int(g.get("cuota_inicial", 1)))
 
-        meses_diff = (int(anio_sel) - f_ini.year) * 12 + (mes_numero - f_ini.month)
-        cuota_ini = int(g.get("Cuota Actual", 1))
-        cuota_tot = int(g.get("Cuotas Totales", 1))
-        es_rec = bool(g.get("Recurrente", False))
-
-        if es_rec:
-            aplica = date(int(anio_sel), mes_numero, 1) >= date(f_ini.year, f_ini.month, 1) and (
-                cuota_ini + meses_diff <= cuota_tot
-            )
-            cuota_vis = min(cuota_ini + max(0, meses_diff), cuota_tot)
-            etiqueta_cuota = f"Recurrente ({cuota_vis}/{cuota_tot})"
-        else:
-            cuota_vis = cuota_ini + meses_diff
-            aplica = 1 <= cuota_vis <= cuota_tot
-            etiqueta_cuota = f"Cuota {cuota_vis} de {cuota_tot}"
+    incluir = False
+    etiqueta_cuota = "Contado"
+    if g.get("es_recurrente", False):
+        if date(anio_seleccionado, mes_seleccionado, 1) >= date(f_inicio.year, f_inicio.month, 1):
+            cuota_act = min(c_ini + meses_diff, c_tot)
+            etiqueta_cuota = f"Recurrente ({cuota_act}/{c_tot})"
+            incluir = True
     else:
-        aplica = g.get("Mes") == mes_nombre and int(g.get("Año", anio_sel)) == int(anio_sel)
-        cuota_vis = int(g.get("Cuota Actual", 1))
-        cuota_tot = int(g.get("Cuotas Totales", 1))
-        etiqueta_cuota = (
-            f"Recurrente ({cuota_vis}/{cuota_tot})"
-            if g.get("Recurrente")
-            else f"Cuota {cuota_vis} de {cuota_tot}"
-        )
+        cuota_actual = c_ini + meses_diff
+        if 1 <= cuota_actual <= c_tot:
+            etiqueta_cuota = f"Cuota {cuota_actual} de {c_tot}"
+            incluir = True
 
-    if aplica:
-        cuota_pagar = float(g.get("Cuota a Pagar", 0.0))
-        iva_item = float(g.get("IVA (15%)", 0.0))
-        solca_item = float(g.get("SOLCA (0.5%)", 0.0))
+    if incluir:
+        m_cuota = float(g.get("monto_cuota", 0.0))
+        factor = (m_cuota / float(g.get("monto_cuota_total_orig", m_cuota))) if float(g.get("monto_cuota_total_orig", m_cuota)) > 0 else 1.0
+        iva_m = float(g.get("iva_15", 0.0)) * factor
+        solca_m = float(g.get("solca_05", 0.0)) * factor
+        sub_m = max(0.0, m_cuota - iva_m - solca_m)
 
-        if not g.get("Recurrente") and int(g.get("Cuotas Totales", 1)) > 1:
-            iva_mes_item = round(iva_item / int(g.get("Cuotas Totales", 1)), 2)
-            solca_mes_item = round(solca_item / int(g.get("Cuotas Totales", 1)), 2)
-        else:
-            iva_mes_item = iva_item
-            solca_mes_item = solca_item
+        anio_fin, mes_fin = sumar_meses(f_inicio.year, f_inicio.month, max(0, c_tot - c_ini))
+        cierre_txt = f"{meses_es[mes_fin - 1][:3]} {anio_fin}"
 
-        gastos_proyectados.append(
-            {
-                "id": g.get("id"),
-                "Concepto": g.get("Concepto", ""),
-                "Medio de Pago": g.get("Medio de Pago", ""),
-                "Cuota Progreso": etiqueta_cuota,
-                "Cuota Actual": cuota_vis,
-                "Cuotas Totales": int(g.get("Cuotas Totales", 1)),
-                "Subtotal": float(g.get("Subtotal", 0.0)),
-                "IVA (15%)": iva_mes_item,
-                "SOLCA (0.5%)": solca_mes_item,
-                "Monto a Pagar": round(cuota_pagar, 2),
-                "Cuota a Pagar": round(cuota_pagar, 2),
-            }
-        )
-        total_gastos_mes += cuota_pagar
-        total_iva_mes += iva_mes_item
-        total_solca_mes += solca_mes_item
+        gastos_proyectados.append({
+            "Concepto": g["descripcion"],
+            "Medio de Pago": g["medio_pago"],
+            "Cuota Progreso": etiqueta_cuota,
+            "Cierre": cierre_txt,
+            "Subtotal": round(sub_m, 2),
+            "IVA (15%)": round(iva_m, 2),
+            "SOLCA (0.5%)": round(solca_m, 2),
+            "Monto a Pagar": round(m_cuota, 2),
+        })
+        total_gastos += m_cuota
+        total_iva_mes += iva_m
+        total_solca_mes += solca_m
 
-gastos_proyectados.sort(
-    key=lambda item: (item["Cuotas Totales"], item["Monto a Pagar"]),
-    reverse=True,
-)
+        for t_nom in consumo_por_tarjeta:
+            if t_nom and t_nom.lower() in str(g.get("medio_pago", "")).lower():
+                consumo_por_tarjeta[t_nom] += m_cuota
 
-ingresos_mes = [
-    i for i in st.session_state["ingresos"]
-    if i.get("Mes") == mes_nombre and int(i.get("Año", anio_sel)) == int(anio_sel)
-]
-df_ingresos = pd.DataFrame(ingresos_mes)
+tope_referencia = limite_gasto_mensual if limite_gasto_mensual > 0 else total_ingresos
+disponible_mes = tope_referencia - total_gastos
+balance_neto = total_ingresos - total_gastos
 
-ingresos_sueldo_reg = (
-    float(df_ingresos[df_ingresos["Tipo"] == "Ingreso Base / Sueldo"]["Monto"].sum())
-    if not df_ingresos.empty and "Tipo" in df_ingresos.columns
-    else 0.0
-)
-extras_mes = (
-    float(df_ingresos[df_ingresos["Tipo"] == "Trabajo Extra / Freelance"]["Monto"].sum())
-    if not df_ingresos.empty and "Tipo" in df_ingresos.columns
-    else 0.0
-)
-ingresos_registrados_mes = (
-    float(df_ingresos["Monto"].sum())
-    if not df_ingresos.empty and "Monto" in df_ingresos.columns
-    else 0.0
-)
-
-total_ingresos_mes = (
-    ingresos_registrados_mes
-    if ingresos_sueldo_reg > 0
-    else (ingreso_base + extras_mes)
-)
-
-disponible_mes = limite_gasto_mensual - total_gastos_mes
-ahorro_proyectado_mes = ahorro_base_mensual + (extras_mes if extras_al_ahorro else 0.0)
-balance_neto = total_ingresos_mes - total_gastos_mes
-
-prestamos_por_cobrar = 0.0
-prestamos_por_pagar = 0.0
-for pr in st.session_state["prestamos"]:
-    pend = max(0.0, float(pr.get("Monto_Total", 0.0)) - float(pr.get("Monto_Pagado", 0.0)))
-    if not pr.get("Pagado") and pend > 0:
-        if pr.get("Tipo") == "Yo presté (Por cobrar)":
-            prestamos_por_cobrar += pend
-        else:
-            prestamos_por_pagar += pend
-
-tarjetas_detalle = []
-alerta_tarjeta = False
-tarjetas_excedidas = []
-for t in st.session_state["tarjetas"]:
-    nombre_t = str(t.get("nombre", "")).strip()
-    norm_t = normalizar_texto(nombre_t)
-    consumo_t = sum(
-        gp["Monto a Pagar"]
-        for gp in gastos_proyectados
-        if norm_t and norm_t in normalizar_texto(gp["Medio de Pago"])
-    )
-    max_pagar = float(t.get("maximo_pagar", 0.0))
-    if max_pagar > 0 and consumo_t > max_pagar:
-        alerta_tarjeta = True
-        tarjetas_excedidas.append(f"{nombre_t} (${consumo_t:,.2f} / máx ${max_pagar:,.2f})")
-    tarjetas_detalle.append(
-        {
-            "nombre": nombre_t,
-            "dia_corte": int(t.get("dia_corte", 19)),
-            "dia_pago": int(t.get("dia_pago", 10)),
-            "maximo_pagar": round(max_pagar, 2),
-            "consumo_actual": round(consumo_t, 2),
-        }
-    )
-
-avisos_5d, cuotas_finales_info = calcular_avisos_y_cuotas_finales(
-    gastos_proyectados, st.session_state["tarjetas"], meses, fecha_hoy
-)
-
-contexto_mes = {
-    "usuario": st.session_state["usuario"],
-    "mes_nombre": mes_nombre,
-    "anio_sel": anio_sel,
-    "ingreso_base": ingreso_base,
-    "total_ingresos_mes": total_ingresos_mes,
-    "total_gastos_mes": total_gastos_mes,
-    "limite_gasto_mensual": limite_gasto_mensual,
-    "limite_gasto_quincenal": limite_gasto_quincenal,
-    "disponible_mes": disponible_mes,
-    "balance_neto": balance_neto,
-    "ahorro_proyectado_mes": ahorro_proyectado_mes,
-    "extras_mes": extras_mes,
-    "total_iva_mes": total_iva_mes,
-    "total_solca_mes": total_solca_mes,
-    "prestamos_por_cobrar": prestamos_por_cobrar,
-    "prestamos_por_pagar": prestamos_por_pagar,
-    "tarjetas_detalle": tarjetas_detalle,
-    "alerta_tarjeta": alerta_tarjeta,
-}
+tarjetas_enriquecidas = []
+for t in st.session_state.get("tarjetas", []):
+    nom = t.get("nombre", "Tarjeta")
+    cons = round(consumo_por_tarjeta.get(nom, 0.0), 2)
+    max_p = float(t.get("maximo_pagar", 0.0))
+    tarjetas_enriquecidas.append({
+        "nombre": nom,
+        "dia_corte": int(t.get("dia_corte", 19)),
+        "dia_pago": int(t.get("dia_pago", 10)),
+        "maximo_pagar": max_p,
+        "consumo_actual": cons,
+        "disponible_tarjeta": round(max(0.0, max_p - cons), 2) if max_p > 0 else 0.0,
+    })
 
 
 # ---------------------------------------------------------
-# 1. ASISTENTE CAPU + AVISOS DE 5 DÍAS + CUOTA FINAL + GEMINI
+# HERO DE INICIO CON FONDO DE CAPU + BURBUJA Y CONSULTA IA
 # ---------------------------------------------------------
-if avisos_5d:
-    st.warning("🔔 **Capu te avisa (próximos 5 días):** " + " | ".join(avisos_5d))
+mostrar_hero_capu(usuario_nombre=nombre_usuario, mes_txt=nombre_mes, anio_txt=str(anio_seleccionado))
+
+st.markdown("---")
+st.subheader("🐱 Capu — Asistente Financiero")
 
 if st.session_state["respuesta_capu"]:
     mensaje_burbuja = st.session_state["respuesta_capu"]
-elif alerta_tarjeta:
-    mensaje_burbuja = (
-        f"¡Miau, {st.session_state['usuario']}! Alerta en {mes_nombre}: superaste el máximo a pagar en "
-        f"{', '.join(tarjetas_excedidas)}."
-    )
 elif disponible_mes < 0:
-    mensaje_burbuja = (
-        f"¡Miau, {st.session_state['usuario']}! Ojo en {mes_nombre}: llevas ${total_gastos_mes:,.2f} "
-        f"en gastos y superaste tu cupo mensual de ${limite_gasto_mensual:,.2f}."
-    )
-elif total_gastos_mes > 0 or extras_mes > 0:
-    mensaje_burbuja = (
-        f"¡Miau, {st.session_state['usuario']}! En {mes_nombre} llevas ${total_gastos_mes:,.2f} gastados, "
-        f"te quedan ${disponible_mes:,.2f} del cupo y tu ahorro proyectado es ${ahorro_proyectado_mes:,.2f}."
-    )
+    mensaje_burbuja = f"¡Miau, {nombre_usuario}! En {nombre_mes} {anio_seleccionado} superaste tu cupo por ${abs(disponible_mes):,.2f}. Llevas ${total_gastos:,.2f} de gastos."
+elif total_gastos > 0 or total_ingresos > 0:
+    mensaje_burbuja = f"¡Miau, {nombre_usuario}! En {nombre_mes} {anio_seleccionado} llevas ${total_gastos:,.2f} gastados, ${disponible_mes:,.2f} disponibles y ${ahorro_proyectado_mes:,.2f} de ahorro proyectado."
 else:
-    mensaje_burbuja = (
-        f"¡Miau, {st.session_state['usuario']}! Aquí Capu vigilando {mes_nombre} {anio_sel}. "
-        f"Tu cupo mensual es ${limite_gasto_mensual:,.2f} (${limite_gasto_quincenal:,.2f} por quincena)."
-    )
+    mensaje_burbuja = f"¡Miau, {nombre_usuario}! Listo para revisar {nombre_mes} {anio_seleccionado}. Tope mensual: ${limite_gasto_mensual:,.2f} | Quincenal: ${limite_gasto_quincenal:,.2f}."
+
+contexto_capu = {
+    "usuario": nombre_usuario,
+    "mes": nombre_mes,
+    "anio": anio_seleccionado,
+    "total_ingresos": round(total_ingresos, 2),
+    "total_gastos": round(total_gastos, 2),
+    "limite_gasto_mensual": round(limite_gasto_mensual, 2),
+    "limite_gasto_quincenal": round(limite_gasto_quincenal, 2),
+    "disponible_mes": round(disponible_mes, 2),
+    "ahorro_proyectado_mes": round(ahorro_proyectado_mes, 2),
+    "total_iva_mes": round(total_iva_mes, 2),
+    "total_solca_mes": round(total_solca_mes, 2),
+    "prestamos_pendientes_recibir": round(sum(max(0.0, float(p.get("Monto_Total", 0.0)) - float(p.get("Monto_Pagado", 0.0))) for p in st.session_state.get("prestamos", []) if p.get("Tipo") == "Otorgado (Por cobrar)" and not p.get("Pagado")), 2),
+    "prestamos_pendientes_pagar": round(sum(max(0.0, float(p.get("Monto_Total", 0.0)) - float(p.get("Monto_Pagado", 0.0))) for p in st.session_state.get("prestamos", []) if p.get("Tipo") == "Recibido (Por pagar)" and not p.get("Pagado")), 2),
+}
 
 gesto_activo = resolver_gesto_capu(
     st.session_state["consulta_capu"],
     disponible_mes,
-    total_gastos_mes,
-    total_ingresos_mes,
-    alerta_tarjeta,
+    total_gastos,
+    total_ingresos,
     st.session_state["gesto_gemini"],
 )
 mostrar_capu_burbuja(mensaje_burbuja, gesto_activo)
 
-if cuotas_finales_info:
-    with st.expander("📌 Progreso y cuota final de tus compras diferidas / recurrentes"):
-        for item_c in cuotas_finales_info:
-            st.markdown(f"- {item_c}")
-
-with st.form("form_pregunta_capu", clear_on_submit=False):
-    col_p1, col_p2, col_p3 = st.columns([4, 1, 1])
-    with col_p1:
-        pregunta_in = st.text_input(
-            "Pregúntale a Capu:",
-            value=st.session_state["consulta_capu"],
-            placeholder="Ej. ¿Cómo van mis tarjetas? ¿Cuánto me deben en préstamos?",
-            label_visibility="collapsed",
-        )
-    with col_p2:
-        btn_preguntar = st.form_submit_button("💬 Preguntar", type="primary", use_container_width=True)
-    with col_p3:
-        btn_limpiar_q = st.form_submit_button("🔄 Limpiar", use_container_width=True)
-
-if btn_preguntar:
-    st.session_state["consulta_capu"] = pregunta_in.strip()
-    if st.session_state["consulta_capu"]:
-        resp_txt, gesto_gem = responder_consulta_capu(
-            st.session_state["consulta_capu"], contexto_mes
-        )
-        st.session_state["respuesta_capu"] = resp_txt
-        st.session_state["gesto_gemini"] = gesto_gem
-    else:
+col_q1, col_q2, col_q3, col_q4 = st.columns([4, 1, 1, 1])
+with col_q1:
+    pregunta_val = st.text_input(
+        "Pregúntale a Capu:",
+        value=st.session_state["consulta_capu"],
+        placeholder="Ej. ¿Cuánto me queda disponible? ¿Cómo va mi ahorro o préstamos?",
+        label_visibility="collapsed",
+    )
+with col_q2:
+    if st.button("💬 Preguntar", type="primary", use_container_width=True):
+        st.session_state["consulta_capu"] = pregunta_val.strip()
+        if st.session_state["consulta_capu"]:
+            txt_r, g_r = responder_consulta_capu(st.session_state["consulta_capu"], contexto_capu)
+            st.session_state["respuesta_capu"] = txt_r
+            st.session_state["gesto_gemini"] = g_r
+        st.rerun()
+with col_q3:
+    if st.button("🔊 Voz", use_container_width=True):
+        tipo_v = "alerta" if disponible_mes < 0 else ("bien" if total_gastos > 0 or total_ingresos > 0 else "saludo")
+        capuchino_habla(mensaje_burbuja, tipo_voz=tipo_v)
+with col_q4:
+    if st.button("🔄 Limpiar", use_container_width=True):
+        st.session_state["consulta_capu"] = ""
         st.session_state["respuesta_capu"] = ""
         st.session_state["gesto_gemini"] = ""
-    st.rerun()
-
-if btn_limpiar_q:
-    st.session_state["consulta_capu"] = ""
-    st.session_state["respuesta_capu"] = ""
-    st.session_state["gesto_gemini"] = ""
-    st.rerun()
+        st.rerun()
 
 
 # ---------------------------------------------------------
-# 2. DASHBOARD PROFESIONAL (INDEX.HTML CON TARJETAS Y KPIs)
+# MÉTRICAS CLAVE DEL MES
+# ---------------------------------------------------------
+st.markdown("---")
+m1, m2, m3, m4 = st.columns(4)
+with m1:
+    st.metric("Gastos del Mes", f"${total_gastos:,.2f}", f"Tope: ${limite_gasto_mensual:,.2f}")
+with m2:
+    st.metric("Disponible del Cupo", f"${disponible_mes:,.2f}", f"Quincenal: ${limite_gasto_quincenal:,.2f}")
+with m3:
+    st.metric("Ahorro Proyectado", f"${ahorro_proyectado_mes:,.2f}", f"Extras: ${extras_mes:,.2f}")
+with col_m4:
+    st.metric("IVA (15%) Mes", f"${total_iva_mes:,.2f}", f"SOLCA: ${total_solca_mes:,.2f}")
+
+
+# ---------------------------------------------------------
+# RENDERIZADO DE PLANTILLA INDEX.HTML (SI EXISTE)
 # ---------------------------------------------------------
 if os.path.exists("index.html"):
     with open("index.html", "r", encoding="utf-8") as f:
         plantilla = Template(f.read())
 
-    html_dashboard = plantilla.render(
-        usuario=st.session_state["usuario"],
-        mes_nombre=mes_nombre,
-        anio=anio_sel,
-        total_ingresos=total_ingresos_mes,
-        total_gastos=total_gastos_mes,
+    capu_b64, _, _ = cargar_medio_capu(gesto_activo)
+    capu_raw_b64 = capu_b64.split(",", 1)[1] if "," in capu_b64 else ""
+
+    html_final = plantilla.render(
+        usuario=nombre_usuario,
+        mes_nombre=nombre_mes,
+        anio=anio_seleccionado,
+        total_ingresos=total_ingresos,
+        total_gastos=total_gastos,
         balance_neto=balance_neto,
-        num_tarjetas=len(tarjetas_detalle),
+        num_tarjetas=len(tarjetas_enriquecidas),
         gastos=gastos_proyectados,
-        tarjetas=tarjetas_detalle,
+        tarjetas=tarjetas_enriquecidas,
+        capu_img_b64=capu_raw_b64,
     )
-    alto_dinamico = max(
-        820,
-        660 + len(gastos_proyectados) * 52 + len(tarjetas_detalle) * 145,
-    )
-    components.html(html_dashboard, height=alto_dinamico, scrolling=True)
-else:
-    st.error("No se encontró `index.html` en la raíz del proyecto.")
+    components.html(html_final, height=740, scrolling=True)
 
-k1, k2, k3, k4 = st.columns(4)
-with k1:
-    st.metric("Disponible Cupo Gasto", f"${disponible_mes:,.2f}", f"Quincenal: ${limite_gasto_quincenal:,.2f}")
-with k2:
-    st.metric("Meta de Ahorro", f"${ahorro_proyectado_mes:,.2f}", f"Extras: ${extras_mes:,.2f}")
-with k3:
-    st.metric("IVA (15%) del Mes", f"${total_iva_mes:,.2f}", f"SOLCA: ${total_solca_mes:,.2f}")
-with k4:
-    st.metric(
-        "Préstamos Pendientes",
-        f"Cobrar: ${prestamos_por_cobrar:,.2f}",
-        f"Pagar: ${prestamos_por_pagar:,.2f}",
-    )
 
+# ---------------------------------------------------------
+# REGISTRO CON DICTADO POR VOZ (SPEECH-TO-TEXT) + GASTOS / INGRESOS / PRÉSTAMOS
+# ---------------------------------------------------------
 st.markdown("---")
+st.subheader("📝 Registrar Movimientos y Préstamos")
 
+tab_g, tab_i, tab_p = st.tabs(["🛍️ Gastos (Voz / Manual)", "💵 Ingresos", "🤝 Préstamos"])
 
-# ---------------------------------------------------------
-# 3. GESTIÓN DE GASTOS (SPEECH-TO-TEXT), INGRESOS, PRÉSTAMOS Y TARJETAS
-# ---------------------------------------------------------
-tab_gasto, tab_ingreso, tab_prestamos, tab_tarjetas = st.tabs(
-    [
-        "🛍️ Registrar Gasto (Voz)",
-        "💵 Registrar Ingreso / Extra",
-        "🤝 Préstamos (Recibidos / Otorgados)",
-        "💳 Configurar Tarjetas",
-    ]
-)
-
-medios_opciones = [
-    f"💳 {t['nombre']} (Corte día {t['dia_corte']})"
-    for t in st.session_state["tarjetas"]
-] + [
-    "🔄 Pago Recurrente Mensual",
-    "💵 Efectivo / Transferencia",
-]
-
-with tab_gasto:
-    st.markdown("**🎙️ Dictado por voz (Speech-to-Text) para que Capu rellene y desglose los campos**")
-    componente_voz_capu_gasto()
-
+with tab_g:
+    st.markdown("**Dictado por voz o frase rápida para que la IA rellene los campos:**")
+    componente_dictado_voz("gasto_stt")
     frase_voz = st.text_input(
-        "Texto dictado (Speech-to-Text) para que la IA desglose:",
-        key="voz_frase_input",
-        placeholder="Ej. hoy hice una compra de 45 dolares en Supermaxi a 3 meses con Pacificard",
+        "Frase dictada o escrita:",
+        placeholder="Ej. Compré 45 dólares en Supermaxi con Pacificard a 3 cuotas",
+        key="frase_voz_gasto",
     )
-    if st.button("✨ Desglosar con IA y rellenar campos", key="btn_interpretar_voz"):
+    if st.button("✨ Desglosar con IA y rellenar campos", key="btn_desglosar_voz"):
         if frase_voz.strip():
-            b_txt = interpretar_dictado_gasto(frase_voz, st.session_state["tarjetas"], meses)
-            st.session_state["borrador_voz"] = b_txt
-            st.session_state["g_concepto"] = b_txt["concepto"]
-            st.session_state["g_monto"] = float(b_txt["monto"])
-            st.session_state["g_ctot"] = int(b_txt["cuotas"])
-            if b_txt["medio_pago"] in medios_opciones:
-                st.session_state["g_medio"] = b_txt["medio_pago"]
-            st.session_state["g_iva"] = b_txt.get("iva", "Sin IVA / Exento")
+            st.session_state["borrador_voz"] = desglosar_frase_gasto(frase_voz.strip(), st.session_state.get("tarjetas", []))
             st.rerun()
 
-    borrador = st.session_state.get("borrador_voz")
-    if borrador:
-        st.info(
-            f"Capu desglosó: **{borrador['concepto']}** | **${borrador['monto']:.2f}** | "
-            f"**{borrador['cuotas']} cuota(s)** | **{borrador['medio_pago']}** | **{borrador.get('iva', 'Sin IVA / Exento')}**. "
-            "Verifica y guarda abajo:"
-        )
+    bv = st.session_state.get("borrador_voz") or {}
 
-    if "g_concepto" not in st.session_state:
-        st.session_state["g_concepto"] = ""
+    opciones_pago = []
+    if "Tarjetas de Crédito" in st.session_state["config_modulos"]:
+        for t in st.session_state.get("tarjetas", []):
+            opciones_pago.append(f"💳 Crédito: {t['nombre']}")
+    if "Tarjetas de Débito" in st.session_state["config_modulos"]:
+        opciones_pago.append("🏦 Tarjeta de Débito")
+    if "Pagos en Efectivo" in st.session_state["config_modulos"]:
+        opciones_pago.append("💵 Efectivo")
+    if "Transferencias" in st.session_state["config_modulos"]:
+        opciones_pago.append("🔄 Transferencia Bancaria")
+    if "Pagos Recurrentes" in st.session_state["config_modulos"]:
+        opciones_pago.append("🔁 Pago Recurrente Fijo")
+    if not opciones_pago:
+        opciones_pago = ["💵 Efectivo"]
 
-    concepto = st.text_input(
-        "Concepto / Establecimiento:",
-        placeholder="Ej. GanaVacaciones, Supermaxi, Gasolina, Netflix",
-        key="g_concepto",
-    )
-
-    sug_cuota_tot = 1
-    sug_cuota_act = 1
-    sug_monto = 0.0
-    sug_medio = None
-    encontrado = False
-    norm_c = normalizar_texto(concepto)
-
-    if not borrador and norm_c and st.session_state["gastos"]:
-        for prev in reversed(st.session_state["gastos"]):
-            if normalizar_texto(prev.get("Concepto", "")) == norm_c:
-                encontrado = True
-                sug_cuota_tot = int(prev.get("Cuotas Totales", 1))
-                prev_act = int(prev.get("Cuota Actual", 1))
-                sug_cuota_act = min(prev_act + 1, sug_cuota_tot) if prev.get("Recurrente") else prev_act
-                sug_monto = float(prev.get("Monto Base", 0.0))
-                sug_medio = prev.get("Medio de Pago")
+    idx_medio_def = 0
+    if bv.get("tarjeta_nombre"):
+        for idx_m, op_m in enumerate(opciones_pago):
+            if normalizar_texto(bv["tarjeta_nombre"]) in normalizar_texto(op_m):
+                idx_medio_def = idx_m
+                break
+    elif bv.get("tipo_pago") == "debito":
+        for idx_m, op_m in enumerate(opciones_pago):
+            if "debito" in normalizar_texto(op_m):
+                idx_medio_def = idx_m
+                break
+    elif bv.get("tipo_pago") == "transferencia":
+        for idx_m, op_m in enumerate(opciones_pago):
+            if "transferencia" in normalizar_texto(op_m):
+                idx_medio_def = idx_m
                 break
 
-    if encontrado:
-        st.info(f"Registro previo de **{concepto}** detectado: cuota sugerida **{sug_cuota_act}/{sug_cuota_tot}**.")
+    gc1, gc2, gc3 = st.columns(3)
+    with gc1:
+        desc_g = st.text_input("Concepto / Establecimiento:", value=bv.get("concepto", ""), key="g_desc_input")
+        monto_g = st.number_input("Monto ($):", min_value=0.0, step=1.0, value=float(bv.get("monto", 0.0)), key="g_monto_input")
+        medio_g = st.selectbox("Medio de Pago:", opciones_pago, index=idx_medio_def, key="g_medio_input")
+    with gc2:
+        es_cred = "💳 Crédito:" in medio_g
+        es_rec = "Recurrente" in medio_g or bool(bv.get("es_recurrente", False))
+        cuotas_g = st.number_input("Número de Cuotas / Meses:", min_value=1, max_value=120, value=int(bv.get("cuotas", 1)), key="g_cuotas_input")
+        cuota_ini_g = st.number_input("Cuota Actual:", min_value=1, max_value=120, value=1, key="g_cuota_ini_input")
+        fecha_g = st.date_input("Fecha Inicio:", value=date(anio_seleccionado, mes_seleccionado, min(hoy.day, 28)), key="g_fecha_input")
+    with gc3:
+        opciones_iva = ["Sin IVA / Exento", "Ya incluye IVA", "Sumar IVA (15%)"]
+        iva_def = bv.get("incluye_iva", "Sin IVA / Exento")
+        idx_iva = opciones_iva.index(iva_def) if iva_def in opciones_iva else 0
+        iva_g = st.radio("Manejo de IVA:", opciones_iva, index=idx_iva, key="g_iva_input")
+        solca_g = st.checkbox("Aplica 0.5% SOLCA", value=bool(bv.get("aplica_solca", False)), key="g_solca_input") if es_cred else False
 
-    if "g_monto" not in st.session_state:
-        st.session_state["g_monto"] = float(sug_monto) if encontrado else 0.0
-    if "g_medio" not in st.session_state or st.session_state["g_medio"] not in medios_opciones:
-        st.session_state["g_medio"] = sug_medio if sug_medio in medios_opciones else medios_opciones[0]
-
-    c1, c2, c3 = st.columns(3)
-    with c1:
-        monto_base = st.number_input(
-            "Monto ($):",
-            min_value=0.0,
-            step=0.01,
-            key="g_monto",
-        )
-        medio_pago = st.selectbox("Medio de pago:", medios_opciones, key="g_medio")
-
-        tarjeta_recurrente = ""
-        if medio_pago == "🔄 Pago Recurrente Mensual":
-            nombres_t = [t["nombre"] for t in st.session_state["tarjetas"]] + ["Débito / Cuenta"]
-            tarjeta_recurrente = st.selectbox(
-                "Tarjeta / origen del pago recurrente:",
-                nombres_t,
-                key="g_tarj_rec",
-            )
-
-    with c2:
-        es_efectivo = medio_pago == "💵 Efectivo / Transferencia"
-        es_recurrente = medio_pago == "🔄 Pago Recurrente Mensual"
-
-        if "g_ctot" not in st.session_state:
-            st.session_state["g_ctot"] = int(sug_cuota_tot) if encontrado else (40 if es_recurrente else 1)
-
-        if es_efectivo:
-            cuotas_totales = 1
-            cuota_actual = 1
-            st.caption("Pago directo (1 cuota).")
+    if st.button("💾 Guardar Gasto", type="primary", key="btn_guardar_gasto_v2"):
+        if not desc_g.strip() or monto_g <= 0:
+            st.error("Ingresa un concepto y un monto mayor a $0.")
         else:
-            cuotas_totales = st.number_input(
-                "Número total de cuotas:",
-                min_value=1,
-                max_value=120,
-                key="g_ctot",
-            )
-            cuota_actual = st.number_input(
-                "Cuota actual:",
-                min_value=1,
-                max_value=int(cuotas_totales),
-                value=min(int(sug_cuota_act), int(cuotas_totales)) if encontrado else 1,
-                key="g_cact",
-            )
-        proyectar_meses = st.checkbox(
-            "Proyectar cuotas automáticamente en meses siguientes (1/3 -> 2/3 -> 3/3)",
-            value=True,
-            key="g_proy",
-        )
-
-    with c3:
-        modo_iva = st.radio(
-            "IVA (15%):",
-            ["Sin IVA / Exento", "Ya incluye IVA", "Sumar IVA (15%)"],
-            key="g_iva",
-        )
-        aplica_solca = False
-        if not es_efectivo:
-            aplica_solca = st.checkbox("Aplicar 0.5% SOLCA", key="g_solca")
-        interes_pct = st.number_input("Interés adicional (%):", min_value=0.0, value=0.0, step=0.5, key="g_int")
-
-    if st.button("💾 Guardar Gasto", type="primary", key="btn_gasto", use_container_width=True):
-        if not concepto.strip() or monto_base <= 0:
-            st.error("Ingresa un concepto y un monto mayor a $0.00.")
-        else:
-            if modo_iva == "Sumar IVA (15%)":
-                subtotal = monto_base
-                iva = subtotal * 0.15
-                total_con_iva = subtotal + iva
-            elif modo_iva == "Ya incluye IVA":
-                subtotal = monto_base / 1.15
-                iva = monto_base - subtotal
-                total_con_iva = monto_base
+            if iva_g == "Sumar IVA (15%)":
+                subtotal = monto_g
+                iva_val = subtotal * 0.15
+                total_con_iva = subtotal + iva_val
+            elif iva_g == "Ya incluye IVA":
+                subtotal = monto_g / 1.15
+                iva_val = monto_g - subtotal
+                total_con_iva = monto_g
             else:
-                subtotal = monto_base
-                iva = 0.0
-                total_con_iva = monto_base
+                subtotal = monto_g
+                iva_val = 0.0
+                total_con_iva = monto_g
 
-            solca = (subtotal * 0.005) if aplica_solca else 0.0
-            total_operacion = (total_con_iva + solca) * (1.0 + (interes_pct / 100.0))
+            solca_val = (subtotal * 0.005) if solca_g else 0.0
+            total_final = total_con_iva + solca_val
+            cuota_pagar = total_final if (es_rec or not es_cred) else (total_final / max(1, int(cuotas_g)))
 
-            if es_efectivo or es_recurrente:
-                cuota_a_pagar = total_operacion
-            else:
-                cuota_a_pagar = total_operacion / max(1, int(cuotas_totales))
-
-            medio_final = (
-                f"{medio_pago} [{tarjeta_recurrente}]"
-                if (es_recurrente and tarjeta_recurrente)
-                else medio_pago
-            )
-
-            nuevo_gasto = {
-                "id": int(datetime.now(ZONA_LOCAL).timestamp() * 1000),
-                "Mes": mes_nombre,
-                "Año": int(anio_sel),
-                "fecha_inicio": date(int(anio_sel), mes_numero, 1).strftime("%Y-%m-%d") if proyectar_meses else "",
-                "Concepto": concepto.strip(),
-                "Medio de Pago": medio_final,
-                "Recurrente": bool(es_recurrente),
-                "Cuota Actual": int(cuota_actual),
-                "Cuotas Totales": int(cuotas_totales),
-                "Monto Base": round(float(monto_base), 2),
-                "Subtotal": round(float(subtotal), 2),
-                "IVA (15%)": round(float(iva), 2),
-                "SOLCA (0.5%)": round(float(solca), 2),
-                "Cuota a Pagar": round(float(cuota_a_pagar), 2),
-            }
-            st.session_state["gastos"].append(nuevo_gasto)
+            st.session_state["datos_gastos"].append({
+                "id": int(datetime.now().timestamp() * 1000),
+                "descripcion": desc_g.strip(),
+                "monto_cuota": round(cuota_pagar, 2),
+                "monto_cuota_total_orig": round(cuota_pagar, 2),
+                "iva_15": round(iva_val, 2),
+                "solca_05": round(solca_val, 2),
+                "medio_pago": medio_g,
+                "es_recurrente": es_rec,
+                "cuota_inicial": int(cuota_ini_g),
+                "cuota_total": int(cuotas_g),
+                "fecha_inicio": fecha_g.strftime("%Y-%m-%d"),
+            })
             st.session_state["borrador_voz"] = None
-            st.session_state["voz_frase_input"] = ""
-            st.session_state["g_concepto"] = ""
-            st.session_state["g_monto"] = 0.0
-            st.session_state["g_ctot"] = 1
-            st.session_state["respuesta_capu"] = ""
-            st.session_state["gesto_gemini"] = ""
-            guardar_datos()
-            st.rerun()
-
-with tab_ingreso:
-    ci1, ci2, ci3 = st.columns(3)
-    with ci1:
-        fuente = st.text_input("Origen / Fuente:", placeholder="Ej. Sueldo, Video y fotografía, Empresa", key="i_fuente")
-    with ci2:
-        monto_ing = st.number_input("Monto ($):", min_value=0.0, value=0.0, step=10.0, key="i_monto")
-    with ci3:
-        tipo_ing = st.selectbox("Tipo:", ["Trabajo Extra / Freelance", "Ingreso Base / Sueldo"], key="i_tipo")
-
-    fecha_ing = st.date_input("Fecha:", value=fecha_hoy, key="i_fecha")
-
-    if st.button("💾 Guardar Ingreso", type="primary", key="btn_ingreso", use_container_width=True):
-        if not fuente.strip() or monto_ing <= 0:
-            st.error("Ingresa una fuente y un monto mayor a $0.00.")
-        else:
-            nuevo_ing = {
-                "id": int(datetime.now(ZONA_LOCAL).timestamp() * 1000),
-                "Mes": mes_nombre,
-                "Año": int(anio_sel),
-                "Fuente": fuente.strip(),
-                "Tipo": tipo_ing,
-                "Monto": round(float(monto_ing), 2),
-                "Fecha": fecha_ing.strftime("%Y-%m-%d"),
-            }
-            st.session_state["ingresos"].append(nuevo_ing)
-            st.session_state["respuesta_capu"] = ""
-            st.session_state["gesto_gemini"] = ""
-            guardar_datos()
-            st.rerun()
-
-with tab_prestamos:
-    st.subheader("🤝 Control de Préstamos (Recibidos y Otorgados)")
-    cp1, cp2, cp3 = st.columns(3)
-    with cp1:
-        p_tipo = st.selectbox(
-            "Tipo de movimiento:",
-            ["Yo presté (Por cobrar)", "Me prestaron (Por pagar)"],
-            key="p_tipo",
-        )
-        p_persona = st.text_input(
-            "Persona / Entidad:",
-            placeholder="Ej. Carlos Pérez, Juan, Banco",
-            key="p_persona",
-        )
-    with cp2:
-        p_monto_tot = st.number_input(
-            "Monto total del préstamo ($):",
-            min_value=0.0,
-            value=0.0,
-            step=5.0,
-            key="p_monto_tot",
-        )
-        p_monto_pagado = st.number_input(
-            "Monto ya pagado / abonado ($):",
-            min_value=0.0,
-            value=0.0,
-            step=5.0,
-            key="p_monto_pagado",
-        )
-    with cp3:
-        p_fecha = st.date_input("Fecha del préstamo:", value=fecha_hoy, key="p_fecha")
-        p_pagado_chk = st.checkbox("¿Ya está pagado por completo?", value=False, key="p_pagado_chk")
-        p_nota = st.text_input("Nota / Detalle (opcional):", placeholder="Ej. Acordado pagar quincena", key="p_nota")
-
-    if st.button("💾 Guardar Préstamo", type="primary", key="btn_guardar_prestamo", use_container_width=True):
-        if not p_persona.strip() or p_monto_tot <= 0:
-            st.error("Ingresa el nombre de la persona/entidad y un monto mayor a $0.00.")
-        else:
-            abonado_real = p_monto_tot if p_pagado_chk else min(float(p_monto_pagado), float(p_monto_tot))
-            esta_pagado = bool(p_pagado_chk or abonado_real >= p_monto_tot)
-            nuevo_prestamo = {
-                "id": int(datetime.now(ZONA_LOCAL).timestamp() * 1000),
-                "Tipo": p_tipo,
-                "Persona": p_persona.strip(),
-                "Monto_Total": round(float(p_monto_tot), 2),
-                "Monto_Pagado": round(float(abonado_real), 2),
-                "Saldo_Pendiente": round(max(0.0, float(p_monto_tot) - float(abonado_real)), 2),
-                "Pagado": esta_pagado,
-                "Fecha": p_fecha.strftime("%Y-%m-%d"),
-                "Nota": p_nota.strip(),
-            }
-            st.session_state["prestamos"].append(nuevo_prestamo)
-            guardar_datos()
-            st.success("¡Préstamo registrado correctamente!")
-            st.rerun()
-
-    st.markdown("---")
-    if st.session_state["prestamos"]:
-        filas_p_vis = []
-        for pr in st.session_state["prestamos"]:
-            m_tot = float(pr.get("Monto_Total", 0.0))
-            m_pag = float(pr.get("Monto_Pagado", 0.0))
-            m_pen = max(0.0, m_tot - m_pag)
-            estado_txt = "✅ Pagado" if (pr.get("Pagado") or m_pen <= 0.009) else "⏳ Pendiente"
-            filas_p_vis.append(
-                {
-                    "Tipo": pr.get("Tipo", ""),
-                    "Persona": pr.get("Persona", ""),
-                    "Monto Total ($)": round(m_tot, 2),
-                    "Pagado ($)": round(m_pag, 2),
-                    "Pendiente ($)": round(m_pen, 2),
-                    "Estado": estado_txt,
-                    "Fecha": pr.get("Fecha", ""),
-                    "Nota": pr.get("Nota", ""),
-                }
+            guardar_datos_usuario(
+                st.session_state["usuario_actual"],
+                st.session_state["datos_gastos"],
+                st.session_state["datos_ingresos"],
+                st.session_state["config_modulos"],
+                st.session_state["tarjetas"],
+                prestamos=st.session_state.get("prestamos", []),
+                reglas={
+                    "ingreso_base": ingreso_base,
+                    "porcentaje_gasto": porcentaje_gasto,
+                    "extras_al_ahorro": extras_al_ahorro,
+                },
             )
-        st.dataframe(pd.DataFrame(filas_p_vis), use_container_width=True, hide_index=True)
+            st.success("✅ Gasto guardado.")
+            st.rerun()
+
+with tab_i:
+    ic1, ic2, ic3 = st.columns(3)
+    with ic1:
+        fuente_i = st.text_input("Fuente de Ingreso:", placeholder="Ej. Sueldo, Trabajo Extra", key="i_fuente")
+    with ic2:
+        monto_i = st.number_input("Monto ($):", min_value=0.0, step=10.0, key="i_monto")
+    with ic3:
+        fecha_i = st.date_input("Fecha:", value=hoy, key="i_fecha")
+
+    if st.button("💾 Guardar Ingreso", type="primary", key="btn_guardar_ingreso_v2"):
+        if not fuente_i.strip() or monto_i <= 0:
+            st.error("Ingresa fuente y monto mayor a $0.")
+        else:
+            st.session_state["datos_ingresos"].append({
+                "id": int(datetime.now().timestamp() * 1000),
+                "Ciclo_Mes": str(mes_seleccionado),
+                "Año": str(anio_seleccionado),
+                "Fuente": fuente_i.strip(),
+                "Monto": round(float(monto_i), 2),
+                "Fecha": fecha_i.strftime("%Y-%m-%d"),
+            })
+            guardar_datos_usuario(
+                st.session_state["usuario_actual"],
+                st.session_state["datos_gastos"],
+                st.session_state["datos_ingresos"],
+                st.session_state["config_modulos"],
+                st.session_state["tarjetas"],
+                prestamos=st.session_state.get("prestamos", []),
+                reglas={
+                    "ingreso_base": ingreso_base,
+                    "porcentaje_gasto": porcentaje_gasto,
+                    "extras_al_ahorro": extras_al_ahorro,
+                },
+            )
+            st.success("✅ Ingreso guardado.")
+            st.rerun()
+
+with tab_p:
+    st.markdown("**Registro de préstamos que recibes (por pagar) o que prestas a alguien (por cobrar):**")
+    pc1, pc2, pc3, pc4 = st.columns(4)
+    with pc1:
+        tipo_p = st.selectbox("Tipo de préstamo:", ["Otorgado (Por cobrar)", "Recibido (Por pagar)"], key="p_tipo")
+    with pc2:
+        persona_p = st.text_input("Persona / Entidad:", placeholder="Ej. Juan Pérez / Banco", key="p_persona")
+    with pc3:
+        monto_p = st.number_input("Monto Total ($):", min_value=0.0, step=10.0, key="p_monto")
+    with pc4:
+        abono_ini_p = st.number_input("Abono / Pagado ya ($):", min_value=0.0, step=10.0, key="p_abono_ini")
+
+    nota_p = st.text_input("Nota o fecha acordada:", placeholder="Ej. Me paga el 15 del mes", key="p_nota")
+
+    if st.button("💾 Registrar Préstamo", type="primary", key="btn_guardar_prestamo"):
+        if not persona_p.strip() or monto_p <= 0:
+            st.error("Ingresa el nombre de la persona/entidad y un monto mayor a $0.")
+        else:
+            pagado_real = min(float(monto_p), float(abono_ini_p))
+            pendiente_real = max(0.0, float(monto_p) - pagado_real)
+            st.session_state.setdefault("prestamos", []).append({
+                "id": int(datetime.now().timestamp() * 1000),
+                "Tipo": tipo_p,
+                "Persona": persona_p.strip(),
+                "Monto_Total": round(float(monto_p), 2),
+                "Monto_Pagado": round(pagado_real, 2),
+                "Pagado": pendiente_real <= 0.009,
+                "Nota": nota_p.strip(),
+                "Fecha": hoy.strftime("%Y-%m-%d"),
+            })
+            guardar_datos_usuario(
+                st.session_state["usuario_actual"],
+                st.session_state["datos_gastos"],
+                st.session_state["datos_ingresos"],
+                st.session_state["config_modulos"],
+                st.session_state["tarjetas"],
+                prestamos=st.session_state["prestamos"],
+                reglas={
+                    "ingreso_base": ingreso_base,
+                    "porcentaje_gasto": porcentaje_gasto,
+                    "extras_al_ahorro": extras_al_ahorro,
+                },
+            )
+            st.success("✅ Préstamo registrado.")
+            st.rerun()
+
+    prestamos_lista = st.session_state.get("prestamos", [])
+    if prestamos_lista:
+        filas_p = []
+        for pr in prestamos_lista:
+            mt = float(pr.get("Monto_Total", 0.0))
+            mp = float(pr.get("Monto_Pagado", 0.0))
+            pen = max(0.0, mt - mp)
+            est = "Pagado ✅" if (pr.get("Pagado") or pen <= 0.009) else f"Pendiente (${pen:,.2f})"
+            filas_p.append({
+                "Tipo": pr.get("Tipo", ""),
+                "Persona": pr.get("Persona", ""),
+                "Monto Total": round(mt, 2),
+                "Pagado / Cobrado": round(mp, 2),
+                "Pendiente": round(pen, 2),
+                "Estado": est,
+                "Nota": pr.get("Nota", ""),
+            })
+        st.dataframe(pd.DataFrame(filas_p), use_container_width=True)
 
         mapa_p = {}
-        for idx, pr in enumerate(st.session_state["prestamos"]):
+        for idx, pr in enumerate(prestamos_lista):
             m_tot = float(pr.get("Monto_Total", 0.0))
             m_pag = float(pr.get("Monto_Pagado", 0.0))
             m_pen = max(0.0, m_tot - m_pag)
             estado_txt = "Pagado" if (pr.get("Pagado") or m_pen <= 0.009) else f"Pendiente: ${m_pen:.2f}"
             etiqueta = f"#{idx + 1} | {pr.get('Tipo', '')} | {pr.get('Persona', '')} | Total: ${m_tot:.2f} | {estado_txt}"
             mapa_p[etiqueta] = pr["id"]
-        sel_p_lbl = st.selectbox("Actualizar abono, estado o eliminar préstamo:", list(mapa_p.keys()), key="sel_edit_p")
-        id_p = mapa_p[sel_p_lbl]
-        pos_p = next((i for i, item in enumerate(st.session_state["prestamos"]) if item["id"] == id_p), None)
 
-        if pos_p is not None:
-            reg_p = st.session_state["prestamos"][pos_p]
-            ep1, ep2, ep3 = st.columns([2, 1.5, 1.5])
-            with ep1:
-                nuevo_abonado = st.number_input(
-                    "Actualizar monto pagado ($):",
+        sel_p_etiqueta = st.selectbox("Actualizar estado o abono de préstamo:", list(mapa_p.keys()), key="sel_prestamo_upd")
+        sel_p_id = mapa_p[sel_p_etiqueta]
+        pr_sel = next((x for x in prestamos_lista if x["id"] == sel_p_id), None)
+
+        if pr_sel:
+            uc1, uc2, uc3 = st.columns(3)
+            with uc1:
+                nuevo_pagado = st.number_input(
+                    "Monto total pagado/cobrado ($):",
                     min_value=0.0,
-                    max_value=float(reg_p["Monto_Total"]),
-                    value=min(float(reg_p.get("Monto_Pagado", 0.0)), float(reg_p["Monto_Total"])),
-                    step=1.0,
-                    key="ed_p_abonado",
+                    max_value=float(pr_sel.get("Monto_Total", 0.0)),
+                    value=min(float(pr_sel.get("Monto_Total", 0.0)), float(pr_sel.get("Monto_Pagado", 0.0))),
+                    step=10.0,
+                    key="upd_p_pagado",
                 )
-            with ep2:
+            with uc2:
                 marcar_pagado = st.checkbox(
-                    "Marcar como Pagado",
-                    value=bool(reg_p.get("Pagado", False)),
-                    key="ed_p_pagado",
+                    "Marcar como totalmente pagado",
+                    value=bool(pr_sel.get("Pagado", False)) or (float(pr_sel.get("Monto_Pagado", 0.0)) >= float(pr_sel.get("Monto_Total", 0.0))),
+                    key="upd_p_check",
                 )
-            with ep3:
-                st.write("")
-                bp1, bp2 = st.columns(2)
-                with bp1:
-                    if st.button("Actualizar", key="btn_upd_p", use_container_width=True):
-                        ab_final = float(reg_p["Monto_Total"]) if marcar_pagado else float(nuevo_abonado)
-                        st.session_state["prestamos"][pos_p]["Monto_Pagado"] = round(ab_final, 2)
-                        st.session_state["prestamos"][pos_p]["Saldo_Pendiente"] = round(
-                            max(0.0, float(reg_p["Monto_Total"]) - ab_final), 2
-                        )
-                        st.session_state["prestamos"][pos_p]["Pagado"] = bool(
-                            marcar_pagado or ab_final >= float(reg_p["Monto_Total"])
-                        )
-                        guardar_datos()
-                        st.rerun()
-                with bp2:
-                    if st.button("Eliminar", key="btn_del_p", use_container_width=True):
-                        st.session_state["prestamos"].pop(pos_p)
-                        guardar_datos()
-                        st.rerun()
+            with uc3:
+                if st.button("🔄 Actualizar Préstamo", key="btn_upd_prestamo"):
+                    mt_v = float(pr_sel.get("Monto_Total", 0.0))
+                    mp_v = mt_v if marcar_pagado else float(nuevo_pagado)
+                    pr_sel["Monto_Pagado"] = round(mp_v, 2)
+                    pr_sel["Pagado"] = mp_v >= mt_v - 0.009
+                    guardar_datos_usuario(
+                        st.session_state["usuario_actual"],
+                        st.session_state["datos_gastos"],
+                        st.session_state["datos_ingresos"],
+                        st.session_state["config_modulos"],
+                        st.session_state["tarjetas"],
+                        prestamos=st.session_state["prestamos"],
+                        reglas={
+                            "ingreso_base": ingreso_base,
+                            "porcentaje_gasto": porcentaje_gasto,
+                            "extras_al_ahorro": extras_al_ahorro,
+                        },
+                    )
+                    st.rerun()
     else:
-        st.caption("Aún no tienes préstamos registrados.")
-
-with tab_tarjetas:
-    st.subheader("💳 Tarjetas de Crédito (Nombre, Corte, Pago y Máximo a Pagar)")
-    num_t = st.number_input(
-        "Cantidad de tarjetas configuradas:",
-        min_value=1,
-        max_value=10,
-        value=max(1, len(st.session_state["tarjetas"])),
-        key="num_tarjetas_cfg",
-    )
-
-    nuevas_tarjetas = []
-    for idx in range(int(num_t)):
-        actual = (
-            st.session_state["tarjetas"][idx]
-            if idx < len(st.session_state["tarjetas"])
-            else {"nombre": f"Tarjeta {idx + 1}", "dia_corte": 19, "dia_pago": 10, "maximo_pagar": 300.0}
-        )
-        st.markdown(f"**Tarjeta #{idx + 1}**")
-        ct1, ct2, ct3, ct4 = st.columns([2, 1, 1, 1.5])
-        with ct1:
-            t_nom = st.text_input("Nombre de la tarjeta:", value=actual.get("nombre", f"Tarjeta {idx + 1}"), key=f"t_nom_{idx}")
-        with ct2:
-            t_cor = st.number_input("Día de corte:", min_value=1, max_value=31, value=int(actual.get("dia_corte", 19)), key=f"t_cor_{idx}")
-        with ct3:
-            t_pag = st.number_input("Día límite pago:", min_value=1, max_value=31, value=int(actual.get("dia_pago", 10)), key=f"t_pag_{idx}")
-        with ct4:
-            t_max = st.number_input(
-                "Máximo a pagar ($):",
-                min_value=0.0,
-                value=float(actual.get("maximo_pagar", 300.0)),
-                step=10.0,
-                key=f"t_max_{idx}",
-            )
-        nuevas_tarjetas.append(
-            {
-                "nombre": t_nom.strip() or f"Tarjeta {idx + 1}",
-                "dia_corte": int(t_cor),
-                "dia_pago": int(t_pag),
-                "maximo_pagar": round(float(t_max), 2),
-            }
-        )
-
-    if st.button("💾 Guardar Tarjetas", type="primary", key="btn_save_tarjetas", use_container_width=True):
-        st.session_state["tarjetas"] = nuevas_tarjetas
-        guardar_datos()
-        st.success("¡Tarjetas actualizadas en FinanzaPro!")
-        st.rerun()
-
-st.markdown("---")
+        st.info("No hay préstamos registrados todavía.")
 
 
 # ---------------------------------------------------------
-# 4. EDITAR O ELIMINAR REGISTROS + EXPORTAR EXCEL Y PDF
+# RESUMEN, TABLAS Y EXPORTACIÓN (EXCEL + PDF)
 # ---------------------------------------------------------
-st.subheader("✏️ Editar / Eliminar Registros y 📥 Exportar")
-e1, e2 = st.columns(2)
-
-with e1:
-    st.markdown("**Gastos registrados**")
-    if st.session_state["gastos"]:
-        mapa_g = {
-            f"#{idx + 1} | {g['Concepto']} | ${g['Cuota a Pagar']:.2f} ({g['Cuota Actual']}/{g['Cuotas Totales']})": g["id"]
-            for idx, g in enumerate(st.session_state["gastos"])
-        }
-        sel_g_label = st.selectbox("Selecciona un gasto:", list(mapa_g.keys()), key="sel_edit_g")
-        id_g = mapa_g[sel_g_label]
-        pos_real = next((i for i, item in enumerate(st.session_state["gastos"]) if item["id"] == id_g), None)
-
-        if pos_real is not None:
-            reg_g = st.session_state["gastos"][pos_real]
-            n_conc = st.text_input("Concepto:", value=reg_g["Concepto"], key="ed_g_conc")
-            n_pagar = st.number_input("Cuota a pagar ($):", min_value=0.0, value=float(reg_g["Cuota a Pagar"]), step=0.01, key="ed_g_pagar")
-            c_a, c_b = st.columns(2)
-            with c_b:
-                n_ctot = st.number_input("Cuotas totales:", min_value=1, max_value=120, value=int(reg_g["Cuotas Totales"]), key="ed_g_ct")
-            with c_a:
-                n_cact = st.number_input(
-                    "Cuota actual:",
-                    min_value=1,
-                    max_value=int(n_ctot),
-                    value=min(int(reg_g["Cuota Actual"]), int(n_ctot)),
-                    key="ed_g_ca",
-                )
-
-            b_upd, b_del = st.columns(2)
-            with b_upd:
-                if st.button("Guardar cambio", key="btn_upd_g", use_container_width=True):
-                    st.session_state["gastos"][pos_real]["Concepto"] = n_conc.strip() or reg_g["Concepto"]
-                    st.session_state["gastos"][pos_real]["Cuota a Pagar"] = round(float(n_pagar), 2)
-                    st.session_state["gastos"][pos_real]["Cuota Actual"] = min(int(n_cact), int(n_ctot))
-                    st.session_state["gastos"][pos_real]["Cuotas Totales"] = int(n_ctot)
-                    guardar_datos()
-                    st.rerun()
-            with b_del:
-                if st.button("Eliminar gasto", key="btn_del_g", use_container_width=True):
-                    st.session_state["gastos"].pop(pos_real)
-                    guardar_datos()
-                    st.rerun()
-    else:
-        st.caption("Sin gastos registrados todavía.")
-
-with e2:
-    st.markdown("**Ingresos registrados**")
-    if st.session_state["ingresos"]:
-        mapa_i = {
-            f"#{idx + 1} | {i['Fuente']} | ${i['Monto']:.2f} ({i['Fecha']})": i["id"]
-            for idx, i in enumerate(st.session_state["ingresos"])
-        }
-        sel_i_label = st.selectbox("Selecciona un ingreso:", list(mapa_i.keys()), key="sel_edit_i")
-        id_i = mapa_i[sel_i_label]
-        pos_i = next((k for k, item in enumerate(st.session_state["ingresos"]) if item["id"] == id_i), None)
-
-        if pos_i is not None:
-            reg_i = st.session_state["ingresos"][pos_i]
-            n_fuen = st.text_input("Fuente:", value=reg_i["Fuente"], key="ed_i_fuen")
-            n_mont = st.number_input("Monto ($):", min_value=0.0, value=float(reg_i["Monto"]), step=0.01, key="ed_i_mont")
-
-            bi_upd, bi_del = st.columns(2)
-            with bi_upd:
-                if st.button("Guardar ingreso", key="btn_upd_i", use_container_width=True):
-                    st.session_state["ingresos"][pos_i]["Fuente"] = n_fuen.strip() or reg_i["Fuente"]
-                    st.session_state["ingresos"][pos_i]["Monto"] = round(float(n_mont), 2)
-                    guardar_datos()
-                    st.rerun()
-            with bi_del:
-                if st.button("Eliminar ingreso", key="btn_del_i", use_container_width=True):
-                    st.session_state["ingresos"].pop(pos_i)
-                    guardar_datos()
-                    st.rerun()
-    else:
-        st.caption("Sin ingresos registrados todavía.")
-
 st.markdown("---")
-ex1, ex2 = st.columns(2)
+st.subheader(f"📊 Resumen y Reportes — {nombre_mes} {anio_seleccionado}")
 
-cols_export_gastos = [
-    "Concepto", "Medio de Pago", "Cuota Progreso",
-    "Subtotal", "IVA (15%)", "SOLCA (0.5%)", "Monto a Pagar",
-]
+t_res_g, t_res_i = st.tabs(["🛍️ Gastos del Mes", "💵 Ingresos del Mes"])
+with t_res_g:
+    if gastos_proyectados:
+        st.dataframe(pd.DataFrame(gastos_proyectados), use_container_width=True)
+    else:
+        st.info("Sin gastos proyectados en este mes.")
+with t_res_i:
+    if ingresos_mes:
+        st.dataframe(pd.DataFrame(ingresos_mes)[["Fuente", "Monto", "Fecha"]], use_container_width=True)
+    else:
+        st.info("Sin ingresos registrados en este mes.")
 
-with ex1:
+col_ex1, col_ex2 = st.columns(2)
+with col_ex1:
     buf_xlsx = io.BytesIO()
     hojas_usadas = set()
     with pd.ExcelWriter(buf_xlsx, engine="openpyxl") as writer:
-        df_res = pd.DataFrame(
-            [
-                {
-                    "Usuario": st.session_state["usuario"],
-                    "Mes": mes_nombre,
-                    "Año": int(anio_sel),
-                    "Total_Ingresos": round(total_ingresos_mes, 2),
-                    "Gastos_Mes": round(total_gastos_mes, 2),
-                    "Balance_Neto": round(balance_neto, 2),
-                    "Limite_Gasto": round(limite_gasto_mensual, 2),
-                    "Disponible_Cupo": round(disponible_mes, 2),
-                    "Ahorro_Proyectado": round(ahorro_proyectado_mes, 2),
-                    "IVA_15": round(total_iva_mes, 2),
-                    "SOLCA_05": round(total_solca_mes, 2),
-                    "Prestamos_Por_Cobrar": round(prestamos_por_cobrar, 2),
-                    "Prestamos_Por_Pagar": round(prestamos_por_pagar, 2),
-                }
-            ]
-        )
+        df_res = pd.DataFrame([{
+            "Usuario": nombre_usuario,
+            "Mes": nombre_mes,
+            "Año": anio_seleccionado,
+            "Ingresos": round(total_ingresos, 2),
+            "Gastos": round(total_gastos, 2),
+            "Disponible_Cupo": round(disponible_mes, 2),
+            "Ahorro_Proyectado": round(ahorro_proyectado_mes, 2),
+            "IVA_15": round(total_iva_mes, 2),
+            "SOLCA_05": round(total_solca_mes, 2),
+        }])
         df_res.to_excel(writer, sheet_name=nombre_hoja_excel("Resumen", hojas_usadas), index=False)
-
-        if tarjetas_detalle:
-            pd.DataFrame(tarjetas_detalle).to_excel(
-                writer, sheet_name=nombre_hoja_excel("Tarjetas", hojas_usadas), index=False
-            )
-
         if gastos_proyectados:
-            df_g_all = pd.DataFrame(gastos_proyectados)[cols_export_gastos]
-            df_g_all.to_excel(
-                writer, sheet_name=nombre_hoja_excel("Gastos_Mes", hojas_usadas), index=False
-            )
-
-            indices_asignados = set()
-            for t in tarjetas_detalle:
-                norm_t = normalizar_texto(t["nombre"])
-                filas_t = [
-                    gp for idx_gp, gp in enumerate(gastos_proyectados)
-                    if norm_t and norm_t in normalizar_texto(gp["Medio de Pago"])
-                ]
-                for idx_gp, gp in enumerate(gastos_proyectados):
-                    if norm_t and norm_t in normalizar_texto(gp["Medio de Pago"]):
-                        indices_asignados.add(idx_gp)
-                if filas_t:
-                    pd.DataFrame(filas_t)[cols_export_gastos].to_excel(
-                        writer,
-                        sheet_name=nombre_hoja_excel(t["nombre"], hojas_usadas),
-                        index=False,
-                    )
-
-            filas_otros = [
-                gp for idx_gp, gp in enumerate(gastos_proyectados)
-                if idx_gp not in indices_asignados
-            ]
-            if filas_otros:
-                pd.DataFrame(filas_otros)[cols_export_gastos].to_excel(
-                    writer,
-                    sheet_name=nombre_hoja_excel("Efectivo_y_Otros", hojas_usadas),
-                    index=False,
-                )
-
-        if not df_ingresos.empty:
-            df_ingresos.to_excel(
-                writer, sheet_name=nombre_hoja_excel("Ingresos_Mes", hojas_usadas), index=False
-            )
-
-        if st.session_state["prestamos"]:
-            pd.DataFrame(st.session_state["prestamos"]).to_excel(
-                writer, sheet_name=nombre_hoja_excel("Prestamos", hojas_usadas), index=False
-            )
+            pd.DataFrame(gastos_proyectados).to_excel(writer, sheet_name=nombre_hoja_excel("Gastos", hojas_usadas), index=False)
+        if ingresos_mes:
+            pd.DataFrame(ingresos_mes)[["Fuente", "Monto", "Fecha"]].to_excel(writer, sheet_name=nombre_hoja_excel("Ingresos", hojas_usadas), index=False)
+        if st.session_state.get("prestamos"):
+            pd.DataFrame(st.session_state["prestamos"]).to_excel(writer, sheet_name=nombre_hoja_excel("Prestamos", hojas_usadas), index=False)
 
     st.download_button(
-        label="📊 Descargar Reporte Excel (.xlsx)",
+        "📊 Descargar Excel (.xlsx)",
         data=buf_xlsx.getvalue(),
-        file_name=f"FinanzaPro_{mes_nombre.lower()}_{anio_sel}.xlsx",
+        file_name=f"FinanzaPro_{nombre_mes}_{anio_seleccionado}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         use_container_width=True,
     )
 
-with ex2:
-    pdf_bytes = generar_pdf_reporte(
-        usuario=st.session_state["usuario"],
-        mes_nombre=mes_nombre,
-        anio_sel=int(anio_sel),
-        total_ingresos_mes=total_ingresos_mes,
-        total_gastos_mes=total_gastos_mes,
-        balance_neto=balance_neto,
-        limite_gasto_mensual=limite_gasto_mensual,
-        disponible_mes=disponible_mes,
-        ahorro_proyectado_mes=ahorro_proyectado_mes,
-        total_iva_mes=total_iva_mes,
-        total_solca_mes=total_solca_mes,
-        tarjetas_detalle=tarjetas_detalle,
-        gastos_proyectados=gastos_proyectados,
-        prestamos_lista=st.session_state["prestamos"],
+with col_ex2:
+    buf_pdf = io.BytesIO()
+    pdf = canvas.Canvas(buf_pdf, pagesize=letter)
+    width, height = letter
+
+    # Encabezado azul marino
+    pdf.setFillColor(colors.HexColor("#0f172a"))
+    pdf.rect(0, height - 85, width, 85, fill=1, stroke=0)
+    pdf.setFillColor(colors.white)
+    pdf.setFont("Helvetica-Bold", 15)
+    pdf.drawString(45, height - 42, f"Reporte Financiero Mensual — {nombre_mes} {anio_seleccionado}")
+    pdf.setFont("Helvetica", 10)
+    pdf.drawString(45, height - 62, f"Usuario: {nombre_usuario}  |  Generado: {ahora_local_str()}")
+
+    # Cajas de resumen
+    y_box = height - 155
+    cajas = [
+        ("Ingresos del Mes", f"${total_ingresos:,.2f}", "#1d4ed8"),
+        ("Gastos del Mes", f"${total_gastos:,.2f}", "#b91c1c"),
+        ("Ahorro Proyectado", f"${ahorro_proyectado_mes:,.2f}", "#047857"),
+    ]
+    ancho_caja = 165
+    for idx_b, (titulo_b, valor_b, hex_c) in enumerate(cajas):
+        x_b = 45 + idx_b * (ancho_caja + 12)
+        pdf.setFillColor(colors.HexColor("#f8fafc"))
+        pdf.setStrokeColor(colors.HexColor(hex_c))
+        pdf.roundRect(x_b, y_box, ancho_caja, 52, 6, fill=1, stroke=1)
+        pdf.setFillColor(colors.HexColor("#475569"))
+        pdf.setFont("Helvetica", 9)
+        pdf.drawString(x_b + 10, y_box + 34, titulo_b)
+        pdf.setFillColor(colors.HexColor(hex_c))
+        pdf.setFont("Helvetica-Bold", 13)
+        pdf.drawString(x_b + 10, y_box + 14, valor_b)
+
+    y_cur = y_box - 28
+    pdf.setFillColor(colors.HexColor("#0f172a"))
+    pdf.setFont("Helvetica-Bold", 10)
+    pdf.drawString(
+        45,
+        y_cur,
+        f"Tope Mensual: ${limite_gasto_mensual:,.2f}  |  Quincenal: ${limite_gasto_quincenal:,.2f}  |  Disponible: ${disponible_mes:,.2f}",
     )
+    y_cur -= 16
+    pdf.setFont("Helvetica", 9)
+    pdf.drawString(45, y_cur, f"IVA (15%) acumulado: ${total_iva_mes:,.2f}  |  SOLCA (0.5%) acumulado: ${total_solca_mes:,.2f}")
+    y_cur -= 24
+
+    pdf.setFont("Helvetica-Bold", 11)
+    pdf.drawString(45, y_cur, "Detalle de Gastos Proyectados:")
+    y_cur -= 16
+    pdf.setFont("Helvetica", 9)
+    for gp in gastos_proyectados:
+        if y_cur < 65:
+            pdf.showPage()
+            y_cur = height - 60
+            pdf.setFont("Helvetica", 9)
+        pdf.drawString(
+            45,
+            y_cur,
+            f"• {str(gp['Concepto'])[:28]} | {str(gp['Medio de Pago'])[:20]} | {gp['Cuota Progreso']} | ${gp['Monto a Pagar']:,.2f}",
+        )
+        y_cur -= 14
+
+    pdf.setFont("Helvetica-Oblique", 8)
+    pdf.setFillColor(colors.HexColor("#64748b"))
+    pdf.drawString(45, 35, "FinanzaPro con Capu — Control financiero personal.")
+    pdf.save()
+
     st.download_button(
-        label="📄 Descargar Reporte PDF (.pdf)",
-        data=pdf_bytes,
-        file_name=f"FinanzaPro_{mes_nombre.lower()}_{anio_sel}.pdf",
+        "📄 Descargar PDF (.pdf)",
+        data=buf_pdf.getvalue(),
+        file_name=f"Reporte_FinanzaPro_{nombre_mes}_{anio_seleccionado}.pdf",
         mime="application/pdf",
         use_container_width=True,
     )
