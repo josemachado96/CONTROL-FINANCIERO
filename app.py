@@ -862,15 +862,15 @@ def interpretar_dictado_gasto(frase: str, tarjetas_lista: list, meses_lista: lis
     if m_cuotas:
         cuotas_val = max(1, min(120, int(m_cuotas.group(1))))
 
-    medio_elegido = "💵 Efectivo / Transferencia"
+    medio_elegido = "Efectivo / Transferencia"
     for t in tarjetas_lista:
         if normalizar_texto(t.get("nombre", "")) and normalizar_texto(t["nombre"]) in norm:
-            medio_elegido = f"💳 {t['nombre']} (Corte día {t['dia_corte']})"
+            medio_elegido = f"{t['nombre']} (Corte día {t['dia_corte']})"
             break
-    if medio_elegido == "💵 Efectivo / Transferencia" and (
+    if medio_elegido == "Efectivo / Transferencia" and (
         "recurrente" in norm or "netflix" in norm or "suscripcion" in norm
     ):
-        medio_elegido = "🔄 Pago Recurrente Mensual"
+        medio_elegido = "Pago Recurrente Mensual"
 
     iva_sugerido = "Sin IVA / Exento"
     if "iva" in norm:
@@ -916,10 +916,10 @@ def interpretar_dictado_gasto(frase: str, tarjetas_lista: list, meses_lista: lis
             t_sug = normalizar_texto(parsed.get("tarjeta_o_medio", ""))
             for t in tarjetas_lista:
                 if normalizar_texto(t.get("nombre", "")) in t_sug or t_sug in normalizar_texto(t.get("nombre", "")):
-                    medio_elegido = f"💳 {t['nombre']} (Corte día {t['dia_corte']})"
+                    medio_elegido = f"{t['nombre']} (Corte día {t['dia_corte']})"
                     break
             if bool(parsed.get("es_recurrente", False)):
-                medio_elegido = "🔄 Pago Recurrente Mensual"
+                medio_elegido = "Pago Recurrente Mensual"
             iva_gem = str(parsed.get("iva", "")).strip()
             if iva_gem in ("Sin IVA / Exento", "Ya incluye IVA", "Sumar IVA (15%)"):
                 iva_sugerido = iva_gem
@@ -938,20 +938,23 @@ def interpretar_dictado_gasto(frase: str, tarjetas_lista: list, meses_lista: lis
 
 def componente_voz_capu_gasto():
     html_voz = """
-    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0 6px 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:2px 0 4px 0;font-family:-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',Roboto,sans-serif;">
       <button type="button" id="btn-voz-gasto"
-        style="padding:10px 16px;border-radius:10px;border:1px solid #0f172a;background:#0d1c32;color:#ffffff;font-weight:600;font-size:13.5px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
-        🎙️ Dictar por voz (Speech-to-Text)
+        style="padding:9px 18px;border-radius:8px;border:1px solid #0f172a;background:#ffffff;color:#0f172a;font-weight:500;font-size:13.5px;cursor:pointer;transition:all 0.2s ease;">
+        Dictar por voz
       </button>
-      <span id="estado-voz-gasto" style="font-size:12.5px;color:#475569;"></span>
+      <span id="estado-voz-gasto" style="font-size:12.5px;color:#64748b;"></span>
     </div>
     <script>
       const btn = document.getElementById("btn-voz-gasto");
       const estado = document.getElementById("estado-voz-gasto");
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 
+      btn.onmouseover = () => { if (!btn.disabled) btn.style.background = "#f8fafc"; };
+      btn.onmouseout = () => { if (!btn.disabled) btn.style.background = "#ffffff"; };
+
       if (!SR) {
-        estado.textContent = "Este navegador no soporta Speech-to-Text; escribe la frase abajo y pulsa 'Desglosar con IA'.";
+        estado.textContent = "Este navegador no soporta dictado por voz; escribe la frase abajo y pulsa 'Desglosar con IA'.";
         btn.disabled = true;
         btn.style.opacity = "0.55";
       } else {
@@ -961,7 +964,7 @@ def componente_voz_capu_gasto():
           rec.interimResults = false;
           rec.maxAlternatives = 1;
           btn.disabled = true;
-          btn.textContent = "🔴 Escuchando...";
+          btn.textContent = "Escuchando...";
           estado.textContent = "Habla ahora (ej. 'Compré en Supermaxi 45 dólares a 3 meses con Pacificard')...";
           rec.start();
 
@@ -975,19 +978,19 @@ def componente_voz_capu_gasto():
 
           rec.onerror = (e) => {
             btn.disabled = false;
-            btn.textContent = "🎙️ Dictar por voz (Speech-to-Text)";
+            btn.textContent = "Dictar por voz";
             estado.textContent = "No se pudo capturar voz (" + e.error + "). Revisa permiso de micrófono o escribe abajo.";
           };
 
           rec.onend = () => {
             btn.disabled = false;
-            btn.textContent = "🎙️ Dictar por voz (Speech-to-Text)";
+            btn.textContent = "Dictar por voz";
           };
         };
       }
     </script>
     """
-    components.html(html_voz, height=58)
+    components.html(html_voz, height=52)
 
 
 def calcular_avisos_y_cuotas_finales(gastos_lista: list, tarjetas_lista: list, meses_lista: list, hoy: date):
@@ -1051,7 +1054,7 @@ def mostrar_capu_burbuja(mensaje: str, gesto: str = "caminando"):
 
     html_capu = f"""
     <style>
-      * {{ box-sizing: border-box; }}
+      *, *::before, *::after {{ box-sizing: border-box; }}
       body {{ margin: 0; padding: 0; background: transparent; }}
       .capu-escenario {{
         display: flex;
@@ -1845,39 +1848,243 @@ with k4:
         f"Pagar: ${prestamos_por_pagar:,.2f}",
     )
 
-st.markdown("---")
+
+# ---------------------------------------------------------
+# ESTILO BLANCO ELEGANTE + DESLIZAMIENTO HACIA ARRIBA (SECCIONES 3 Y 4)
+# ---------------------------------------------------------
+st.markdown(
+    """
+    <style>
+    @keyframes slideUpPanel {
+        0% {
+            opacity: 0;
+            transform: translateY(22px);
+        }
+        100% {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+
+    html {
+        scroll-behavior: smooth;
+    }
+
+    /* Contenedor blanco editorial para las pestañas inferiores */
+    div[data-testid="stTabs"] {
+        background-color: #ffffff !important;
+        border: 1px solid #e2e8f0 !important;
+        border-radius: 16px !important;
+        padding: 1.5rem 1.75rem 1.85rem 1.75rem !important;
+        box-shadow: 0 2px 12px rgba(15, 23, 42, 0.04) !important;
+        margin-top: 0.75rem !important;
+    }
+
+    /* Barra de pestañas limpia sin subrayado rojo */
+    div[data-testid="stTabs"] div[role="tablist"] {
+        border-bottom: 1px solid #e2e8f0 !important;
+        gap: 1.75rem !important;
+        padding-bottom: 0 !important;
+    }
+
+    div[data-testid="stTabs"] button[role="tab"] {
+        background: transparent !important;
+        color: #64748b !important;
+        font-weight: 500 !important;
+        font-size: 0.96rem !important;
+        padding: 0.75rem 0.15rem !important;
+        border-bottom: 2px solid transparent !important;
+        transition: color 0.2s ease, border-color 0.2s ease !important;
+    }
+
+    div[data-testid="stTabs"] button[role="tab"]:hover {
+        color: #0f172a !important;
+    }
+
+    div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] {
+        color: #0f172a !important;
+        font-weight: 600 !important;
+        border-bottom: 2px solid #0f172a !important;
+    }
+
+    div[data-testid="stTabs"] div[data-baseweb="tab-highlight"] {
+        background-color: #0f172a !important;
+        height: 2px !important;
+    }
+
+    /* Panel con animación de deslizamiento hacia arriba */
+    div[data-testid="stTabs"] div[role="tabpanel"] {
+        padding-top: 1.35rem !important;
+        animation: slideUpPanel 0.42s cubic-bezier(0.22, 1, 0.36, 1) both !important;
+    }
+
+    div[data-testid="stTabs"] div[role="tabpanel"].fp-slide-up-active {
+        animation: slideUpPanel 0.42s cubic-bezier(0.22, 1, 0.36, 1) both !important;
+    }
+
+    /* Inputs y selects limpios sobre fondo blanco */
+    div[data-testid="stTabs"] label,
+    div[data-testid="stTabs"] p,
+    div[data-testid="stTabs"] span,
+    div[data-testid="stTabs"] h2,
+    div[data-testid="stTabs"] h3,
+    .fp-white-card label,
+    .fp-white-card p,
+    .fp-white-card span,
+    .fp-white-card h2,
+    .fp-white-card h3 {
+        color: #0f172a !important;
+    }
+
+    div[data-testid="stTabs"] input,
+    div[data-testid="stTabs"] div[data-baseweb="select"] > div,
+    .fp-white-card input,
+    .fp-white-card div[data-baseweb="select"] > div {
+        background-color: #ffffff !important;
+        color: #0f172a !important;
+        border: 1px solid #cbd5e1 !important;
+        border-radius: 8px !important;
+    }
+
+    div[data-testid="stTabs"] input:focus,
+    .fp-white-card input:focus {
+        border-color: #0f172a !important;
+        box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.08) !important;
+    }
+
+    /* Botones minimalistas sobre blanco */
+    div[data-testid="stTabs"] button[kind="primary"] {
+        background-color: #0f172a !important;
+        color: #ffffff !important;
+        border: 1px solid #0f172a !important;
+        border-radius: 8px !important;
+        font-weight: 500 !important;
+        transition: opacity 0.2s ease !important;
+    }
+
+    div[data-testid="stTabs"] button[kind="primary"]:hover {
+        opacity: 0.9 !important;
+    }
+
+    div[data-testid="stTabs"] button[kind="secondary"],
+    div[data-testid="stDownloadButton"] button {
+        background-color: #ffffff !important;
+        color: #0f172a !important;
+        border: 1px solid #cbd5e1 !important;
+        border-radius: 8px !important;
+        font-weight: 500 !important;
+        transition: background-color 0.2s ease, border-color 0.2s ease !important;
+    }
+
+    div[data-testid="stTabs"] button[kind="secondary"]:hover,
+    div[data-testid="stDownloadButton"] button:hover {
+        background-color: #f8fafc !important;
+        border-color: #0f172a !important;
+    }
+
+    /* Tarjeta blanca para Editar / Eliminar Registros y Exportar */
+    .fp-white-card {
+        background-color: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 16px;
+        padding: 1.5rem 1.75rem;
+        box-shadow: 0 2px 12px rgba(15, 23, 42, 0.04);
+        margin-top: 1.25rem;
+        margin-bottom: 1rem;
+        animation: slideUpPanel 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .fp-section-title {
+        font-size: 1.45rem;
+        font-weight: 500;
+        letter-spacing: -0.02em;
+        color: #0f172a;
+        margin: 0 0 0.25rem 0;
+    }
+
+    .fp-section-subtitle {
+        font-size: 0.88rem;
+        color: #64748b;
+        margin: 0 0 1rem 0;
+    }
+
+    /* Lista con desplazamiento elegante */
+    .fp-scroll-list {
+        max-height: 190px;
+        overflow-y: auto;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        background-color: #f8fafc;
+        padding: 8px 12px;
+        margin-bottom: 12px;
+    }
+
+    .fp-scroll-list::-webkit-scrollbar {
+        width: 6px;
+    }
+
+    .fp-scroll-list::-webkit-scrollbar-thumb {
+        background-color: #cbd5e1;
+        border-radius: 999px;
+    }
+
+    .fp-scroll-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 6px;
+        border-bottom: 1px solid #e2e8f0;
+        font-size: 0.85rem;
+        color: #0f172a;
+    }
+
+    .fp-scroll-row:last-child {
+        border-bottom: none;
+    }
+
+    .fp-scroll-meta {
+        font-size: 0.78rem;
+        color: #64748b;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
 
 # ---------------------------------------------------------
-# 3. GESTIÓN DE GASTOS (SPEECH-TO-TEXT), INGRESOS, PRÉSTAMOS Y TARJETAS
+# 3. GESTIÓN DE GASTOS (VOZ), INGRESOS, PRÉSTAMOS Y TARJETAS
 # ---------------------------------------------------------
+st.markdown('<div id="seccion-operaciones"></div>', unsafe_allow_html=True)
+
 tab_gasto, tab_ingreso, tab_prestamos, tab_tarjetas = st.tabs(
     [
-        "🛍️ Registrar Gasto (Voz)",
-        "💵 Registrar Ingreso / Extra",
-        "🤝 Préstamos (Recibidos / Otorgados)",
-        "💳 Configurar Tarjetas",
+        "Registrar Gasto",
+        "Registrar Ingreso / Extra",
+        "Préstamos",
+        "Configurar Tarjetas",
     ]
 )
 
 medios_opciones = [
-    f"💳 {t['nombre']} (Corte día {t['dia_corte']})"
+    f"{t['nombre']} (Corte día {t['dia_corte']})"
     for t in st.session_state["tarjetas"]
 ] + [
-    "🔄 Pago Recurrente Mensual",
-    "💵 Efectivo / Transferencia",
+    "Pago Recurrente Mensual",
+    "Efectivo / Transferencia",
 ]
 
 with tab_gasto:
-    st.markdown("**🎙️ Dictado por voz (Speech-to-Text) para que Capu rellene y desglose los campos**")
+    st.markdown("**Dictado por voz para que Capu rellene y desglose los campos**")
     componente_voz_capu_gasto()
 
     frase_voz = st.text_input(
-        "Texto dictado (Speech-to-Text) para que la IA desglose:",
+        "Texto dictado para que la IA desglose:",
         key="voz_frase_input",
         placeholder="Ej. hoy hice una compra de 45 dolares en Supermaxi a 3 meses con Pacificard",
     )
-    if st.button("✨ Desglosar con IA y rellenar campos", key="btn_interpretar_voz"):
+    if st.button("Desglosar con IA y rellenar campos", key="btn_interpretar_voz"):
         if frase_voz.strip():
             b_txt = interpretar_dictado_gasto(frase_voz, st.session_state["tarjetas"], meses)
             st.session_state["borrador_voz"] = b_txt
@@ -1943,7 +2150,7 @@ with tab_gasto:
         medio_pago = st.selectbox("Medio de pago:", medios_opciones, key="g_medio")
 
         tarjeta_recurrente = ""
-        if medio_pago == "🔄 Pago Recurrente Mensual":
+        if medio_pago == "Pago Recurrente Mensual":
             nombres_t = [t["nombre"] for t in st.session_state["tarjetas"]] + ["Débito / Cuenta"]
             tarjeta_recurrente = st.selectbox(
                 "Tarjeta / origen del pago recurrente:",
@@ -1952,8 +2159,8 @@ with tab_gasto:
             )
 
     with c2:
-        es_efectivo = medio_pago == "💵 Efectivo / Transferencia"
-        es_recurrente = medio_pago == "🔄 Pago Recurrente Mensual"
+        es_efectivo = medio_pago == "Efectivo / Transferencia"
+        es_recurrente = medio_pago == "Pago Recurrente Mensual"
 
         if "g_ctot" not in st.session_state:
             st.session_state["g_ctot"] = int(sug_cuota_tot) if encontrado else (40 if es_recurrente else 1)
@@ -1993,7 +2200,7 @@ with tab_gasto:
             aplica_solca = st.checkbox("Aplicar 0.5% SOLCA", key="g_solca")
         interes_pct = st.number_input("Interés adicional (%):", min_value=0.0, value=0.0, step=0.5, key="g_int")
 
-    if st.button("💾 Guardar Gasto", type="primary", key="btn_gasto", use_container_width=True):
+    if st.button("Guardar Gasto", type="primary", key="btn_gasto", use_container_width=True):
         if not concepto.strip() or monto_base <= 0:
             st.error("Ingresa un concepto y un monto mayor a $0.00.")
         else:
@@ -2062,7 +2269,7 @@ with tab_ingreso:
 
     fecha_ing = st.date_input("Fecha:", value=fecha_hoy, key="i_fecha")
 
-    if st.button("💾 Guardar Ingreso", type="primary", key="btn_ingreso", use_container_width=True):
+    if st.button("Guardar Ingreso", type="primary", key="btn_ingreso", use_container_width=True):
         if not fuente.strip() or monto_ing <= 0:
             st.error("Ingresa una fuente y un monto mayor a $0.00.")
         else:
@@ -2082,7 +2289,7 @@ with tab_ingreso:
             st.rerun()
 
 with tab_prestamos:
-    st.subheader("🤝 Control de Préstamos (Recibidos y Otorgados)")
+    st.subheader("Control de Préstamos (Recibidos y Otorgados)")
     cp1, cp2, cp3 = st.columns(3)
     with cp1:
         p_tipo = st.selectbox(
@@ -2115,7 +2322,7 @@ with tab_prestamos:
         p_pagado_chk = st.checkbox("¿Ya está pagado por completo?", value=False, key="p_pagado_chk")
         p_nota = st.text_input("Nota / Detalle (opcional):", placeholder="Ej. Acordado pagar quincena", key="p_nota")
 
-    if st.button("💾 Guardar Préstamo", type="primary", key="btn_guardar_prestamo", use_container_width=True):
+    if st.button("Guardar Préstamo", type="primary", key="btn_guardar_prestamo", use_container_width=True):
         if not p_persona.strip() or p_monto_tot <= 0:
             st.error("Ingresa el nombre de la persona/entidad y un monto mayor a $0.00.")
         else:
@@ -2134,7 +2341,7 @@ with tab_prestamos:
             }
             st.session_state["prestamos"].append(nuevo_prestamo)
             guardar_datos()
-            st.success("¡Préstamo registrado correctamente!")
+            st.success("Préstamo registrado correctamente.")
             st.rerun()
 
     st.markdown("---")
@@ -2144,7 +2351,7 @@ with tab_prestamos:
             m_tot = float(pr.get("Monto_Total", 0.0))
             m_pag = float(pr.get("Monto_Pagado", 0.0))
             m_pen = max(0.0, m_tot - m_pag)
-            estado_txt = "✅ Pagado" if (pr.get("Pagado") or m_pen <= 0.009) else "⏳ Pendiente"
+            estado_txt = "Pagado" if (pr.get("Pagado") or m_pen <= 0.009) else "Pendiente"
             filas_p_vis.append(
                 {
                     "Tipo": pr.get("Tipo", ""),
@@ -2213,7 +2420,7 @@ with tab_prestamos:
         st.caption("Aún no tienes préstamos registrados.")
 
 with tab_tarjetas:
-    st.subheader("💳 Tarjetas de Crédito (Nombre, Corte, Pago y Máximo a Pagar)")
+    st.subheader("Tarjetas de Crédito (Nombre, Corte, Pago y Máximo a Pagar)")
     num_t = st.number_input(
         "Cantidad de tarjetas configuradas:",
         min_value=1,
@@ -2254,24 +2461,42 @@ with tab_tarjetas:
             }
         )
 
-    if st.button("💾 Guardar Tarjetas", type="primary", key="btn_save_tarjetas", use_container_width=True):
+    if st.button("Guardar Tarjetas", type="primary", key="btn_save_tarjetas", use_container_width=True):
         st.session_state["tarjetas"] = nuevas_tarjetas
         guardar_datos()
-        st.success("¡Tarjetas actualizadas en FinanzaPro!")
+        st.success("Tarjetas actualizadas en FinanzaPro.")
         st.rerun()
-
-st.markdown("---")
 
 
 # ---------------------------------------------------------
 # 4. EDITAR O ELIMINAR REGISTROS + EXPORTAR EXCEL Y PDF
 # ---------------------------------------------------------
-st.subheader("✏️ Editar / Eliminar Registros y 📥 Exportar")
+st.markdown(
+    """
+    <div id="seccion-editar-exportar" class="fp-white-card">
+        <h2 class="fp-section-title">Editar / Eliminar Registros y Exportar</h2>
+        <p class="fp-section-subtitle">
+            Desplázate por tus movimientos registrados para actualizarlos, eliminarlos o descargar tus reportes.
+        </p>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
 e1, e2 = st.columns(2)
 
 with e1:
     st.markdown("**Gastos registrados**")
     if st.session_state["gastos"]:
+        items_g_html = "".join(
+            f'<div class="fp-scroll-row">'
+            f'<span><strong>{g["Concepto"]}</strong> <span class="fp-scroll-meta">({g["Cuota Actual"]}/{g["Cuotas Totales"]} · {g["Medio de Pago"]})</span></span>'
+            f'<span><strong>${g["Cuota a Pagar"]:.2f}</strong></span>'
+            f'</div>'
+            for g in st.session_state["gastos"]
+        )
+        st.markdown(f'<div class="fp-scroll-list">{items_g_html}</div>', unsafe_allow_html=True)
+
         mapa_g = {
             f"#{idx + 1} | {g['Concepto']} | ${g['Cuota a Pagar']:.2f} ({g['Cuota Actual']}/{g['Cuotas Totales']})": g["id"]
             for idx, g in enumerate(st.session_state["gastos"])
@@ -2316,6 +2541,15 @@ with e1:
 with e2:
     st.markdown("**Ingresos registrados**")
     if st.session_state["ingresos"]:
+        items_i_html = "".join(
+            f'<div class="fp-scroll-row">'
+            f'<span><strong>{i["Fuente"]}</strong> <span class="fp-scroll-meta">({i["Tipo"]} · {i["Fecha"]})</span></span>'
+            f'<span><strong>${i["Monto"]:.2f}</strong></span>'
+            f'</div>'
+            for i in st.session_state["ingresos"]
+        )
+        st.markdown(f'<div class="fp-scroll-list">{items_i_html}</div>', unsafe_allow_html=True)
+
         mapa_i = {
             f"#{idx + 1} | {i['Fuente']} | ${i['Monto']:.2f} ({i['Fecha']})": i["id"]
             for idx, i in enumerate(st.session_state["ingresos"])
@@ -2344,7 +2578,7 @@ with e2:
     else:
         st.caption("Sin ingresos registrados todavía.")
 
-st.markdown("---")
+st.markdown("<div style='height: 12px;'></div>", unsafe_allow_html=True)
 ex1, ex2 = st.columns(2)
 
 cols_export_gastos = [
@@ -2427,7 +2661,7 @@ with ex1:
             )
 
     st.download_button(
-        label="📊 Descargar Reporte Excel (.xlsx)",
+        label="Descargar Reporte Excel (.xlsx)",
         data=buf_xlsx.getvalue(),
         file_name=f"FinanzaPro_{mes_nombre.lower()}_{anio_sel}.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -2452,9 +2686,61 @@ with ex2:
         prestamos_lista=st.session_state["prestamos"],
     )
     st.download_button(
-        label="📄 Descargar Reporte PDF (.pdf)",
+        label="Descargar Reporte PDF (.pdf)",
         data=pdf_bytes,
         file_name=f"FinanzaPro_{mes_nombre.lower()}_{anio_sel}.pdf",
         mime="application/pdf",
         use_container_width=True,
     )
+
+# Script para deslizamiento suave y animación hacia arriba al cambiar de pestaña o entrar a la sección
+components.html(
+    """
+    <script>
+    (function() {
+        const doc = window.parent.document;
+
+        function animarPaneles() {
+            const tabs = doc.querySelectorAll('div[data-testid="stTabs"] button[role="tab"]');
+            tabs.forEach((tab) => {
+                if (!tab.dataset.fpBound) {
+                    tab.dataset.fpBound = "1";
+                    tab.addEventListener("click", () => {
+                        setTimeout(() => {
+                            const paneles = doc.querySelectorAll('div[data-testid="stTabs"] div[role="tabpanel"]');
+                            paneles.forEach((p) => {
+                                if (!p.hidden) {
+                                    p.style.animation = "none";
+                                    void p.offsetWidth;
+                                    p.style.animation = "slideUpPanel 0.42s cubic-bezier(0.22, 1, 0.36, 1) both";
+                                    p.scrollIntoView({ behavior: "smooth", block: "nearest" });
+                                }
+                            });
+                        }, 40);
+                    });
+                }
+            });
+
+            const secEditar = doc.getElementById("seccion-editar-exportar");
+            if (secEditar && !secEditar.dataset.fpObserved) {
+                secEditar.dataset.fpObserved = "1";
+                const obs = new IntersectionObserver((entries) => {
+                    entries.forEach((entry) => {
+                        if (entry.isIntersecting) {
+                            secEditar.style.animation = "none";
+                            void secEditar.offsetWidth;
+                            secEditar.style.animation = "slideUpPanel 0.45s cubic-bezier(0.22, 1, 0.36, 1) both";
+                        }
+                    });
+                }, { threshold: 0.15 });
+                obs.observe(secEditar);
+            }
+        }
+
+        animarPaneles();
+        setTimeout(animarPaneles, 350);
+    })();
+    </script>
+    """,
+    height=0,
+)
