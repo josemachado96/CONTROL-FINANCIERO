@@ -1521,41 +1521,24 @@ st.markdown(
         color: #facc15 !important;
     }
 
-    /* 3. Botones primarios en azul oscuro con texto blanco */
-    .stApp button[kind="primary"] {
-        background-color: #0d1c32 !important;
-        border: 1px solid #0d1c32 !important;
-        border-radius: 8px !important;
-        font-weight: 600 !important;
-    }
+    /* 3. Botones primarios y botones de formulario (Preguntar / Limpiar) en azul oscuro con texto blanco */
     .stApp button[kind="primary"],
-    .stApp button[kind="primary"] p,
-    .stApp button[kind="primary"] span,
-    .stApp button[kind="primary"] div {
-        color: #ffffff !important;
-    }
-    .stApp button[kind="primary"]:hover {
-        background-color: #172e52 !important;
-        border-color: #172e52 !important;
-    }
-
-    /* 4. Botón "Limpiar" (submit secundario) en azul oscuro y texto blanco nítido */
-    div[data-testid="stFormSubmitButton"] button[kind="secondary"] {
+    div[data-testid="stFormSubmitButton"] button {
         background-color: #0d1c32 !important;
         border: 1px solid #0d1c32 !important;
         border-radius: 8px !important;
         font-weight: 600 !important;
         opacity: 1 !important;
+        box-shadow: 0 2px 6px rgba(13, 28, 50, 0.14) !important;
     }
-    div[data-testid="stFormSubmitButton"] button[kind="secondary"],
-    div[data-testid="stFormSubmitButton"] button[kind="secondary"] p,
-    div[data-testid="stFormSubmitButton"] button[kind="secondary"] span,
-    div[data-testid="stFormSubmitButton"] button[kind="secondary"] div {
+    .stApp button[kind="primary"] *,
+    div[data-testid="stFormSubmitButton"] button * {
         color: #ffffff !important;
         -webkit-text-fill-color: #ffffff !important;
         opacity: 1 !important;
     }
-    div[data-testid="stFormSubmitButton"] button[kind="secondary"]:hover {
+    .stApp button[kind="primary"]:hover,
+    div[data-testid="stFormSubmitButton"] button:hover {
         background-color: #172e52 !important;
         border-color: #172e52 !important;
     }
@@ -1621,71 +1604,93 @@ st.markdown(
         border-color: #0d1c32 !important;
     }
 
-    /* Contenedor blanco editorial para las pestañas con letras bien visibles */
+    /* =========================================================
+       NUEVO DISEÑO MODERNO DE PESTAÑAS (ESTILO PÍLDORA NÍTIDO)
+       ========================================================= */
     div[data-testid="stTabs"] {
-        background: rgba(255, 255, 255, 0.96) !important;
-        backdrop-filter: blur(12px) !important;
-        border: 1px solid #cbd5e1 !important;
-        border-radius: 16px !important;
-        padding: 1.35rem 1.55rem 1.75rem 1.55rem !important;
-        box-shadow: 0 4px 18px rgba(15, 23, 42, 0.05) !important;
-        margin-top: 0.65rem !important;
+        background: #ffffff !important;
+        border: 1px solid #e2e8f0 !important;
+        border-radius: 18px !important;
+        padding: 1.35rem 1.5rem 1.75rem 1.5rem !important;
+        box-shadow: 0 6px 24px rgba(15, 23, 42, 0.05) !important;
+        margin-top: 0.75rem !important;
     }
 
     div[data-testid="stTabs"] div[role="tablist"] {
-        border-bottom: 1.5px solid #cbd5e1 !important;
-        gap: 1.6rem !important;
-        padding-bottom: 0 !important;
+        display: flex !important;
+        flex-wrap: wrap !important;
+        gap: 0.5rem !important;
+        background-color: #f1f5f9 !important;
+        border: 1px solid #e2e8f0 !important;
+        border-radius: 12px !important;
+        padding: 0.35rem !important;
+        border-bottom: none !important;
     }
 
     div[data-testid="stTabs"] button[role="tab"] {
-        background: transparent !important;
-        color: #1e293b !important;
+        background-color: transparent !important;
+        border: 1px solid transparent !important;
+        border-radius: 9px !important;
+        padding: 0.58rem 1.15rem !important;
+        margin: 0 !important;
         opacity: 1 !important;
-        font-weight: 600 !important;
-        font-size: 0.98rem !important;
-        padding: 0.75rem 0.25rem !important;
-        border-bottom: 3px solid transparent !important;
+        transition: all 0.2s ease !important;
     }
 
-    div[data-testid="stTabs"] button[role="tab"] p,
-    div[data-testid="stTabs"] button[role="tab"] span {
-        color: #1e293b !important;
-        opacity: 1 !important;
+    div[data-testid="stTabs"] button[role="tab"],
+    div[data-testid="stTabs"] button[role="tab"] * {
+        color: #334155 !important;
+        -webkit-text-fill-color: #334155 !important;
         font-weight: 600 !important;
+        font-size: 0.94rem !important;
+        opacity: 1 !important;
+    }
+
+    div[data-testid="stTabs"] button[role="tab"]:hover {
+        background-color: rgba(255, 255, 255, 0.7) !important;
     }
 
     div[data-testid="stTabs"] button[role="tab"]:hover,
-    div[data-testid="stTabs"] button[role="tab"]:hover p,
-    div[data-testid="stTabs"] button[role="tab"]:hover span {
+    div[data-testid="stTabs"] button[role="tab"]:hover * {
         color: #0d1c32 !important;
+        -webkit-text-fill-color: #0d1c32 !important;
+    }
+
+    div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] {
+        background-color: #ffffff !important;
+        border: 1px solid #cbd5e1 !important;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08) !important;
     }
 
     div[data-testid="stTabs"] button[role="tab"][aria-selected="true"],
-    div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] p,
-    div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] span {
+    div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] * {
         color: #0d1c32 !important;
+        -webkit-text-fill-color: #0d1c32 !important;
         font-weight: 700 !important;
-        border-bottom: 3px solid #0d1c32 !important;
     }
 
-    div[data-testid="stTabs"] div[data-baseweb="tab-highlight"] {
-        background-color: #0d1c32 !important;
-        height: 3px !important;
+    /* Ocultar la línea inferior roja nativa de Streamlit */
+    div[data-testid="stTabs"] div[data-baseweb="tab-highlight"],
+    div[data-testid="stTabs"] div[data-baseweb="tab-border"] {
+        display: none !important;
     }
 
     div[data-testid="stTabs"] div[role="tabpanel"] {
-        padding-top: 1.25rem !important;
+        padding-top: 1.35rem !important;
         animation: slideUpPanel 0.42s cubic-bezier(0.22, 1, 0.36, 1) both !important;
     }
 
     /* Sub-pestañas internas dentro de la Pestaña 2 */
     div[data-testid="stTabs"] div[data-testid="stTabs"] {
         background: #f8fafc !important;
-        border: 1px solid #cbd5e1 !important;
-        border-radius: 12px !important;
+        border: 1px solid #e2e8f0 !important;
+        border-radius: 14px !important;
         padding: 1rem 1.2rem 1.35rem 1.2rem !important;
         box-shadow: none !important;
+    }
+
+    div[data-testid="stTabs"] div[data-testid="stTabs"] div[role="tablist"] {
+        background-color: #e2e8f0 !important;
     }
 
     /* Lista con desplazamiento elegante */
@@ -2168,35 +2173,54 @@ with tab_resumen:
             fondo_capu_b64=fondo_b64_dash,
         )
 
-        # Restaurar tamaño compacto original de las tarjetas de crédito dentro del dashboard
-        css_tarjetas_original = """
+        # Alinear las tarjetas de crédito una al lado de la otra con su tamaño compacto original
+        ajuste_tarjetas_inline = """
         <style>
-        .cards-grid,
-        .tarjetas-grid,
-        .credit-cards-grid {
-            display: grid !important;
-            grid-template-columns: repeat(auto-fill, minmax(290px, 340px)) !important;
+        .fp-tarjetas-fila {
+            display: flex !important;
+            flex-wrap: wrap !important;
             gap: 16px !important;
-            justify-content: start !important;
+            align-items: stretch !important;
+            justify-content: flex-start !important;
         }
-        .credit-card,
-        .tarjeta-card,
-        .card-item {
-            max-width: 340px !important;
-            padding: 16px 18px !important;
+        .fp-tarjeta-compacta {
+            flex: 0 1 320px !important;
+            width: 320px !important;
+            max-width: 100% !important;
             min-height: 155px !important;
+            padding: 16px 18px !important;
             border-radius: 14px !important;
+            box-sizing: border-box !important;
         }
         </style>
+        <script>
+        document.addEventListener("DOMContentLoaded", function() {
+            const candidatos = Array.from(document.querySelectorAll("div")).filter(el => {
+                const txt = el.textContent || "";
+                return txt.includes("FinanzaPro") && txt.includes("Corte:") && txt.includes("Límite Pago:");
+            });
+            const tarjetas = candidatos.filter(el =>
+                !candidatos.some(otro => otro !== el && el.contains(otro))
+            );
+            if (tarjetas.length > 0) {
+                const contenedor = tarjetas[0].parentElement;
+                if (contenedor) {
+                    contenedor.classList.add("fp-tarjetas-fila");
+                }
+                tarjetas.forEach(t => t.classList.add("fp-tarjeta-compacta"));
+            }
+        });
+        </script>
         """
-        if "</head>" in html_dashboard:
-            html_dashboard = html_dashboard.replace("</head>", f"{css_tarjetas_original}</head>", 1)
+        if "</body>" in html_dashboard:
+            html_dashboard = html_dashboard.replace("</body>", f"{ajuste_tarjetas_inline}</body>", 1)
         else:
-            html_dashboard = css_tarjetas_original + html_dashboard
+            html_dashboard = html_dashboard + ajuste_tarjetas_inline
 
+        filas_tarjetas = max(1, (len(tarjetas_detalle) + 2) // 3)
         alto_dinamico = max(
-            820,
-            660 + len(gastos_proyectados) * 52 + len(tarjetas_detalle) * 145,
+            760,
+            620 + len(gastos_proyectados) * 52 + filas_tarjetas * 185,
         )
         components.html(html_dashboard, height=alto_dinamico, scrolling=True)
     else:
