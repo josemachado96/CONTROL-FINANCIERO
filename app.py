@@ -542,7 +542,7 @@ if not st.session_state["autenticado"]:
             box-shadow: 0 18px 45px rgba(0, 0, 0, 0.45);
         }}
         div[data-testid="stTabs"] button[role="tab"] {{
-            color: rgba(255, 255, 255, 0.85) !important;
+            color: rgba(255, 255, 255, 0.9) !important;
             font-weight: 600 !important;
         }}
         div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] {{
@@ -1388,7 +1388,7 @@ for k, v in {
 
 
 # ---------------------------------------------------------
-# TEMA GLOBAL BLANCO PROFESIONAL + CONTRASTE BLANCO EN RECUADROS OSCUROS
+# TEMA GLOBAL BLANCO PROFESIONAL + PESTAÑAS NÍTIDAS + BOTONES
 # ---------------------------------------------------------
 st.markdown(
     """
@@ -1458,7 +1458,7 @@ st.markdown(
 
     .fp-glass-subtitle {
         font-size: 0.86rem;
-        color: #64748b;
+        color: #475569;
         margin: 0;
     }
 
@@ -1485,11 +1485,7 @@ st.markdown(
         color: #0f172a !important;
     }
 
-    /* ----------------------------------------------------------
-       CONTRASTE BLANCO OBLIGATORIO EN RECUADROS OSCUROS / NEGROS
-       ---------------------------------------------------------- */
-
-    /* 1. Píldoras oscuras en los KPIs (Quincenal, Extras, SOLCA, Pagar) */
+    /* 1. Píldoras oscuras en los KPIs */
     div[data-testid="stMetricDelta"] {
         background-color: #0f172a !important;
         border-radius: 999px !important;
@@ -1506,7 +1502,7 @@ st.markdown(
         fill: #4ade80 !important;
     }
 
-    /* 2. Cajas de alerta / aviso (st.warning, st.info, st.error, st.success) */
+    /* 2. Cajas de alerta / aviso */
     div[data-testid="stAlert"] {
         background-color: #1e1b14 !important;
         border: 1px solid #3f3826 !important;
@@ -1525,20 +1521,43 @@ st.markdown(
         color: #facc15 !important;
     }
 
-    /* 3. Botones oscuros (primarios, submit secundarios como "Limpiar", etc.) */
+    /* 3. Botones primarios en azul oscuro con texto blanco */
+    .stApp button[kind="primary"] {
+        background-color: #0d1c32 !important;
+        border: 1px solid #0d1c32 !important;
+        border-radius: 8px !important;
+        font-weight: 600 !important;
+    }
     .stApp button[kind="primary"],
     .stApp button[kind="primary"] p,
     .stApp button[kind="primary"] span,
-    .stApp button[kind="primary"] div,
+    .stApp button[kind="primary"] div {
+        color: #ffffff !important;
+    }
+    .stApp button[kind="primary"]:hover {
+        background-color: #172e52 !important;
+        border-color: #172e52 !important;
+    }
+
+    /* 4. Botón "Limpiar" (submit secundario) en azul oscuro y texto blanco nítido */
+    div[data-testid="stFormSubmitButton"] button[kind="secondary"] {
+        background-color: #0d1c32 !important;
+        border: 1px solid #0d1c32 !important;
+        border-radius: 8px !important;
+        font-weight: 600 !important;
+        opacity: 1 !important;
+    }
     div[data-testid="stFormSubmitButton"] button[kind="secondary"],
     div[data-testid="stFormSubmitButton"] button[kind="secondary"] p,
     div[data-testid="stFormSubmitButton"] button[kind="secondary"] span,
     div[data-testid="stFormSubmitButton"] button[kind="secondary"] div {
-        background-color: #0f172a !important;
         color: #ffffff !important;
-        border-color: #0f172a !important;
-        border-radius: 8px !important;
-        font-weight: 500 !important;
+        -webkit-text-fill-color: #ffffff !important;
+        opacity: 1 !important;
+    }
+    div[data-testid="stFormSubmitButton"] button[kind="secondary"]:hover {
+        background-color: #172e52 !important;
+        border-color: #172e52 !important;
     }
 
     div[data-testid="stMetric"] {
@@ -1577,8 +1596,8 @@ st.markdown(
 
     .stApp input:focus,
     .stApp textarea:focus {
-        border-color: #0f172a !important;
-        box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.08) !important;
+        border-color: #0d1c32 !important;
+        box-shadow: 0 0 0 2px rgba(13, 28, 50, 0.1) !important;
     }
 
     /* Botones secundarios fuera de formularios y descarga (blanco con texto oscuro) */
@@ -1599,14 +1618,14 @@ st.markdown(
     .stApp button[kind="secondary"]:not(div[data-testid="stFormSubmitButton"] button):hover,
     div[data-testid="stDownloadButton"] button:hover {
         background-color: #f8fafc !important;
-        border-color: #0f172a !important;
+        border-color: #0d1c32 !important;
     }
 
-    /* Contenedor blanco editorial para las pestañas */
+    /* Contenedor blanco editorial para las pestañas con letras bien visibles */
     div[data-testid="stTabs"] {
-        background: rgba(255, 255, 255, 0.94) !important;
+        background: rgba(255, 255, 255, 0.96) !important;
         backdrop-filter: blur(12px) !important;
-        border: 1px solid #e2e8f0 !important;
+        border: 1px solid #cbd5e1 !important;
         border-radius: 16px !important;
         padding: 1.35rem 1.55rem 1.75rem 1.55rem !important;
         box-shadow: 0 4px 18px rgba(15, 23, 42, 0.05) !important;
@@ -1614,29 +1633,45 @@ st.markdown(
     }
 
     div[data-testid="stTabs"] div[role="tablist"] {
-        border-bottom: 1px solid #e2e8f0 !important;
-        gap: 1.5rem !important;
+        border-bottom: 1.5px solid #cbd5e1 !important;
+        gap: 1.6rem !important;
         padding-bottom: 0 !important;
     }
 
     div[data-testid="stTabs"] button[role="tab"] {
         background: transparent !important;
-        color: #64748b !important;
-        font-weight: 500 !important;
-        font-size: 0.96rem !important;
-        padding: 0.75rem 0.2rem !important;
-        border-bottom: 2px solid transparent !important;
+        color: #1e293b !important;
+        opacity: 1 !important;
+        font-weight: 600 !important;
+        font-size: 0.98rem !important;
+        padding: 0.75rem 0.25rem !important;
+        border-bottom: 3px solid transparent !important;
     }
 
-    div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] {
-        color: #0f172a !important;
+    div[data-testid="stTabs"] button[role="tab"] p,
+    div[data-testid="stTabs"] button[role="tab"] span {
+        color: #1e293b !important;
+        opacity: 1 !important;
         font-weight: 600 !important;
-        border-bottom: 2px solid #0f172a !important;
+    }
+
+    div[data-testid="stTabs"] button[role="tab"]:hover,
+    div[data-testid="stTabs"] button[role="tab"]:hover p,
+    div[data-testid="stTabs"] button[role="tab"]:hover span {
+        color: #0d1c32 !important;
+    }
+
+    div[data-testid="stTabs"] button[role="tab"][aria-selected="true"],
+    div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] p,
+    div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] span {
+        color: #0d1c32 !important;
+        font-weight: 700 !important;
+        border-bottom: 3px solid #0d1c32 !important;
     }
 
     div[data-testid="stTabs"] div[data-baseweb="tab-highlight"] {
-        background-color: #0f172a !important;
-        height: 2px !important;
+        background-color: #0d1c32 !important;
+        height: 3px !important;
     }
 
     div[data-testid="stTabs"] div[role="tabpanel"] {
@@ -1647,7 +1682,7 @@ st.markdown(
     /* Sub-pestañas internas dentro de la Pestaña 2 */
     div[data-testid="stTabs"] div[data-testid="stTabs"] {
         background: #f8fafc !important;
-        border: 1px solid #e2e8f0 !important;
+        border: 1px solid #cbd5e1 !important;
         border-radius: 12px !important;
         padding: 1rem 1.2rem 1.35rem 1.2rem !important;
         box-shadow: none !important;
@@ -1690,7 +1725,7 @@ st.markdown(
 
     .fp-scroll-meta {
         font-size: 0.78rem;
-        color: #64748b;
+        color: #475569;
     }
     </style>
     """,
@@ -2132,9 +2167,36 @@ with tab_resumen:
             tarjetas=tarjetas_detalle,
             fondo_capu_b64=fondo_b64_dash,
         )
+
+        # Restaurar tamaño compacto original de las tarjetas de crédito dentro del dashboard
+        css_tarjetas_original = """
+        <style>
+        .cards-grid,
+        .tarjetas-grid,
+        .credit-cards-grid {
+            display: grid !important;
+            grid-template-columns: repeat(auto-fill, minmax(290px, 340px)) !important;
+            gap: 16px !important;
+            justify-content: start !important;
+        }
+        .credit-card,
+        .tarjeta-card,
+        .card-item {
+            max-width: 340px !important;
+            padding: 16px 18px !important;
+            min-height: 155px !important;
+            border-radius: 14px !important;
+        }
+        </style>
+        """
+        if "</head>" in html_dashboard:
+            html_dashboard = html_dashboard.replace("</head>", f"{css_tarjetas_original}</head>", 1)
+        else:
+            html_dashboard = css_tarjetas_original + html_dashboard
+
         alto_dinamico = max(
-            780,
-            640 + len(gastos_proyectados) * 52 + len(tarjetas_detalle) * 145,
+            820,
+            660 + len(gastos_proyectados) * 52 + len(tarjetas_detalle) * 145,
         )
         components.html(html_dashboard, height=alto_dinamico, scrolling=True)
     else:
