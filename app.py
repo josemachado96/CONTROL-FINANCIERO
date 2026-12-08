@@ -2237,7 +2237,6 @@ with tab_gestion:
     ]
 
     with tab_gasto:
-        # Limpieza segura ANTES de instanciar los widgets (evita StreamlitWidgetAlreadyInstantiatedError)
         if st.session_state.pop("limpiar_form_gasto", False):
             st.session_state["borrador_voz"] = None
             st.session_state["voz_frase_input"] = ""
