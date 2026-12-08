@@ -1159,7 +1159,7 @@ def mostrar_capu_burbuja(mensaje: str, gesto: str = "caminando"):
       tipear();
     </script>
     """
-    alto_burbuja = max(175, 145 + (len(mensaje) // 55) * 24)
+    alto_burbuja = max(165, 138 + (len(mensaje) // 55) * 24)
     components.html(html_capu, height=alto_burbuja)
 
 
@@ -1449,7 +1449,7 @@ st.markdown(
     }
 
     .fp-glass-title {
-        font-size: 1.38rem;
+        font-size: 1.32rem;
         font-weight: 600;
         letter-spacing: -0.02em;
         color: #0f172a;
@@ -1602,20 +1602,20 @@ st.markdown(
         border-color: #0f172a !important;
     }
 
-    /* Contenedor blanco editorial para las pestañas inferiores */
+    /* Contenedor blanco editorial para las pestañas */
     div[data-testid="stTabs"] {
-        background: rgba(255, 255, 255, 0.92) !important;
+        background: rgba(255, 255, 255, 0.94) !important;
         backdrop-filter: blur(12px) !important;
         border: 1px solid #e2e8f0 !important;
         border-radius: 16px !important;
-        padding: 1.5rem 1.75rem 1.85rem 1.75rem !important;
+        padding: 1.35rem 1.55rem 1.75rem 1.55rem !important;
         box-shadow: 0 4px 18px rgba(15, 23, 42, 0.05) !important;
-        margin-top: 0.75rem !important;
+        margin-top: 0.65rem !important;
     }
 
     div[data-testid="stTabs"] div[role="tablist"] {
         border-bottom: 1px solid #e2e8f0 !important;
-        gap: 1.75rem !important;
+        gap: 1.5rem !important;
         padding-bottom: 0 !important;
     }
 
@@ -1624,7 +1624,7 @@ st.markdown(
         color: #64748b !important;
         font-weight: 500 !important;
         font-size: 0.96rem !important;
-        padding: 0.75rem 0.15rem !important;
+        padding: 0.75rem 0.2rem !important;
         border-bottom: 2px solid transparent !important;
     }
 
@@ -1640,13 +1640,22 @@ st.markdown(
     }
 
     div[data-testid="stTabs"] div[role="tabpanel"] {
-        padding-top: 1.35rem !important;
+        padding-top: 1.25rem !important;
         animation: slideUpPanel 0.42s cubic-bezier(0.22, 1, 0.36, 1) both !important;
+    }
+
+    /* Sub-pestañas internas dentro de la Pestaña 2 */
+    div[data-testid="stTabs"] div[data-testid="stTabs"] {
+        background: #f8fafc !important;
+        border: 1px solid #e2e8f0 !important;
+        border-radius: 12px !important;
+        padding: 1rem 1.2rem 1.35rem 1.2rem !important;
+        box-shadow: none !important;
     }
 
     /* Lista con desplazamiento elegante */
     .fp-scroll-list {
-        max-height: 190px;
+        max-height: 210px;
         overflow-y: auto;
         border: 1px solid #e2e8f0;
         border-radius: 10px;
@@ -1998,7 +2007,7 @@ contexto_mes = {
 
 
 # ---------------------------------------------------------
-# 1. ASISTENTE CAPU + AVISOS DE 5 DÍAS + CUOTA FINAL + GEMINI
+# AVISOS SUPERIORES Y BURBUJA COMPACTA DE CAPU
 # ---------------------------------------------------------
 if avisos_5d:
     st.warning("**Aviso de vencimientos (próximos 5 días):** " + " | ".join(avisos_5d))
@@ -2036,756 +2045,759 @@ gesto_activo = resolver_gesto_capu(
 )
 mostrar_capu_burbuja(mensaje_burbuja, gesto_activo)
 
-if cuotas_finales_info:
-    with st.expander("Progreso y cuota final de compras diferidas / recurrentes"):
-        for item_c in cuotas_finales_info:
-            st.markdown(f"- {item_c}")
-
-with st.form("form_pregunta_capu", clear_on_submit=False):
-    col_p1, col_p2, col_p3 = st.columns([4, 1, 1])
-    with col_p1:
-        pregunta_in = st.text_input(
-            "Consulta al asistente:",
-            value=st.session_state["consulta_capu"],
-            placeholder="Ej. ¿Cómo van mis tarjetas? ¿Cuánto me deben en préstamos?",
-            label_visibility="collapsed",
-        )
-    with col_p2:
-        btn_preguntar = st.form_submit_button("Preguntar", type="primary", use_container_width=True)
-    with col_p3:
-        btn_limpiar_q = st.form_submit_button("Limpiar", use_container_width=True)
-
-if btn_preguntar:
-    st.session_state["consulta_capu"] = pregunta_in.strip()
-    if st.session_state["consulta_capu"]:
-        resp_txt, gesto_gem = responder_consulta_capu(
-            st.session_state["consulta_capu"], contexto_mes
-        )
-        st.session_state["respuesta_capu"] = resp_txt
-        st.session_state["gesto_gemini"] = gesto_gem
-    else:
-        st.session_state["respuesta_capu"] = ""
-        st.session_state["gesto_gemini"] = ""
-    st.rerun()
-
-if btn_limpiar_q:
-    st.session_state["consulta_capu"] = ""
-    st.session_state["respuesta_capu"] = ""
-    st.session_state["gesto_gemini"] = ""
-    st.rerun()
-
 
 # ---------------------------------------------------------
-# 2. DASHBOARD PROFESIONAL (INDEX.HTML CON TARJETAS Y KPIs)
+# NAVEGACIÓN EN 3 PESTAÑAS PRINCIPALES (VISTAS SEPARADAS)
 # ---------------------------------------------------------
-if os.path.exists("index.html"):
-    with open("index.html", "r", encoding="utf-8") as f:
-        plantilla = Template(f.read())
-
-    fondo_uri_dash = cargar_fondo_inicio_uri()
-    fondo_b64_dash = fondo_uri_dash.split(",", 1)[1] if "," in fondo_uri_dash else ""
-
-    html_dashboard = plantilla.render(
-        usuario=st.session_state["usuario"],
-        mes_nombre=mes_nombre,
-        anio=anio_sel,
-        total_ingresos=total_ingresos_mes,
-        total_gastos=total_gastos_mes,
-        balance_neto=balance_neto,
-        num_tarjetas=len(tarjetas_detalle),
-        gastos=gastos_proyectados,
-        tarjetas=tarjetas_detalle,
-        fondo_capu_b64=fondo_b64_dash,
-    )
-    alto_dinamico = max(
-        820,
-        660 + len(gastos_proyectados) * 52 + len(tarjetas_detalle) * 145,
-    )
-    components.html(html_dashboard, height=alto_dinamico, scrolling=True)
-else:
-    st.error("No se encontró `index.html` en la raíz del proyecto.")
-
-k1, k2, k3, k4 = st.columns(4)
-with k1:
-    st.metric("Disponible Cupo Gasto", f"${disponible_mes:,.2f}", f"Quincenal: ${limite_gasto_quincenal:,.2f}")
-with k2:
-    st.metric("Meta de Ahorro", f"${ahorro_proyectado_mes:,.2f}", f"Extras: ${extras_mes:,.2f}")
-with k3:
-    st.metric("IVA (15%) del Mes", f"${total_iva_mes:,.2f}", f"SOLCA: ${total_solca_mes:,.2f}")
-with k4:
-    st.metric(
-        "Préstamos Pendientes",
-        f"Cobrar: ${prestamos_por_cobrar:,.2f}",
-        f"Pagar: ${prestamos_por_pagar:,.2f}",
-    )
-
-
-# ---------------------------------------------------------
-# 3. GESTIÓN DE GASTOS (DESGLOSE IA), INGRESOS, PRÉSTAMOS Y TARJETAS
-# ---------------------------------------------------------
-st.markdown(
-    """
-    <div id="seccion-operaciones" class="fp-glass-header" style="margin-top: 1.25rem;">
-        <h2 class="fp-glass-title">Gestión de Movimientos y Configuración</h2>
-        <p class="fp-glass-subtitle">
-            Registra gastos con desglose inteligente, ingresos, préstamos y parámetros de tarjetas.
-        </p>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
-
-tab_gasto, tab_ingreso, tab_prestamos, tab_tarjetas = st.tabs(
+tab_resumen, tab_gestion, tab_registros = st.tabs(
     [
-        "Registrar Gasto",
-        "Registrar Ingreso / Extra",
-        "Préstamos",
-        "Configurar Tarjetas",
+        "Resumen General",
+        "Gestión de Movimientos y Configuración",
+        "Registros y Exportar",
     ]
 )
 
-medios_opciones = [
-    f"{t['nombre']} (Corte día {t['dia_corte']})"
-    for t in st.session_state["tarjetas"]
-] + [
-    "Pago Recurrente Mensual",
-    "Efectivo / Transferencia",
-]
-
-with tab_gasto:
-    st.markdown("**Desglose inteligente con IA para rellenar los campos**")
-
-    frase_voz = st.text_input(
-        "Describe tu compra para que la IA desglose:",
-        key="voz_frase_input",
-        placeholder="Ej. hoy hice una compra de 45 dolares en Supermaxi a 3 meses con Pacificard",
-    )
-    if st.button("Desglosar con IA y rellenar campos", key="btn_interpretar_voz"):
-        if frase_voz.strip():
-            b_txt = interpretar_dictado_gasto(frase_voz, st.session_state["tarjetas"], meses)
-            st.session_state["borrador_voz"] = b_txt
-            st.session_state["g_concepto"] = b_txt["concepto"]
-            st.session_state["g_monto"] = float(b_txt["monto"])
-            st.session_state["g_ctot"] = int(b_txt["cuotas"])
-            if b_txt["medio_pago"] in medios_opciones:
-                st.session_state["g_medio"] = b_txt["medio_pago"]
-            st.session_state["g_iva"] = b_txt.get("iva", "Sin IVA / Exento")
-            st.rerun()
-
-    borrador = st.session_state.get("borrador_voz")
-    if borrador:
-        st.info(
-            f"Desglose sugerido: **{borrador['concepto']}** | **${borrador['monto']:.2f}** | "
-            f"**{borrador['cuotas']} cuota(s)** | **{borrador['medio_pago']}** | **{borrador.get('iva', 'Sin IVA / Exento')}**. "
-            "Verifica y guarda abajo:"
-        )
-
-    if "g_concepto" not in st.session_state:
-        st.session_state["g_concepto"] = ""
-
-    concepto = st.text_input(
-        "Concepto / Establecimiento:",
-        placeholder="Ej. GanaVacaciones, Supermaxi, Gasolina, Netflix",
-        key="g_concepto",
-    )
-
-    sug_cuota_tot = 1
-    sug_cuota_act = 1
-    sug_monto = 0.0
-    sug_medio = None
-    encontrado = False
-    norm_c = normalizar_texto(concepto)
-
-    if not borrador and norm_c and st.session_state["gastos"]:
-        for prev in reversed(st.session_state["gastos"]):
-            if normalizar_texto(prev.get("Concepto", "")) == norm_c:
-                encontrado = True
-                sug_cuota_tot = int(prev.get("Cuotas Totales", 1))
-                prev_act = int(prev.get("Cuota Actual", 1))
-                sug_cuota_act = min(prev_act + 1, sug_cuota_tot) if prev.get("Recurrente") else prev_act
-                sug_monto = float(prev.get("Monto Base", 0.0))
-                sug_medio = prev.get("Medio de Pago")
-                break
-
-    if encontrado:
-        st.info(f"Registro previo de **{concepto}** detectado: cuota sugerida **{sug_cuota_act}/{sug_cuota_tot}**.")
-
-    if "g_monto" not in st.session_state:
-        st.session_state["g_monto"] = float(sug_monto) if encontrado else 0.0
-    if "g_medio" not in st.session_state or st.session_state["g_medio"] not in medios_opciones:
-        st.session_state["g_medio"] = sug_medio if sug_medio in medios_opciones else medios_opciones[0]
-
-    c1, c2, c3 = st.columns(3)
-    with c1:
-        monto_base = st.number_input(
-            "Monto ($):",
-            min_value=0.0,
-            step=0.01,
-            key="g_monto",
-        )
-        medio_pago = st.selectbox("Medio de pago:", medios_opciones, key="g_medio")
-
-        tarjeta_recurrente = ""
-        if medio_pago == "Pago Recurrente Mensual":
-            nombres_t = [t["nombre"] for t in st.session_state["tarjetas"]] + ["Débito / Cuenta"]
-            tarjeta_recurrente = st.selectbox(
-                "Tarjeta / origen del pago recurrente:",
-                nombres_t,
-                key="g_tarj_rec",
+# =========================================================
+# PESTAÑA 1: RESUMEN GENERAL
+# =========================================================
+with tab_resumen:
+    with st.form("form_pregunta_capu", clear_on_submit=False):
+        col_p1, col_p2, col_p3 = st.columns([4, 1, 1])
+        with col_p1:
+            pregunta_in = st.text_input(
+                "Consulta al asistente:",
+                value=st.session_state["consulta_capu"],
+                placeholder="Ej. ¿Cómo van mis tarjetas? ¿Cuánto me deben en préstamos?",
+                label_visibility="collapsed",
             )
+        with col_p2:
+            btn_preguntar = st.form_submit_button("Preguntar", type="primary", use_container_width=True)
+        with col_p3:
+            btn_limpiar_q = st.form_submit_button("Limpiar", use_container_width=True)
 
-    with c2:
-        es_efectivo = medio_pago == "Efectivo / Transferencia"
-        es_recurrente = medio_pago == "Pago Recurrente Mensual"
-
-        if "g_ctot" not in st.session_state:
-            st.session_state["g_ctot"] = int(sug_cuota_tot) if encontrado else (40 if es_recurrente else 1)
-
-        if es_efectivo:
-            cuotas_totales = 1
-            cuota_actual = 1
-            st.caption("Pago directo (1 cuota).")
+    if btn_preguntar:
+        st.session_state["consulta_capu"] = pregunta_in.strip()
+        if st.session_state["consulta_capu"]:
+            resp_txt, gesto_gem = responder_consulta_capu(
+                st.session_state["consulta_capu"], contexto_mes
+            )
+            st.session_state["respuesta_capu"] = resp_txt
+            st.session_state["gesto_gemini"] = gesto_gem
         else:
-            cuotas_totales = st.number_input(
-                "Número total de cuotas:",
-                min_value=1,
-                max_value=120,
-                key="g_ctot",
-            )
-            cuota_actual = st.number_input(
-                "Cuota actual:",
-                min_value=1,
-                max_value=int(cuotas_totales),
-                value=min(int(sug_cuota_act), int(cuotas_totales)) if encontrado else 1,
-                key="g_cact",
-            )
-        proyectar_meses = st.checkbox(
-            "Proyectar cuotas automáticamente en meses siguientes (1/3 -> 2/3 -> 3/3)",
-            value=True,
-            key="g_proy",
+            st.session_state["respuesta_capu"] = ""
+            st.session_state["gesto_gemini"] = ""
+        st.rerun()
+
+    if btn_limpiar_q:
+        st.session_state["consulta_capu"] = ""
+        st.session_state["respuesta_capu"] = ""
+        st.session_state["gesto_gemini"] = ""
+        st.rerun()
+
+    k1, k2, k3, k4 = st.columns(4)
+    with k1:
+        st.metric("Disponible Cupo Gasto", f"${disponible_mes:,.2f}", f"Quincenal: ${limite_gasto_quincenal:,.2f}")
+    with k2:
+        st.metric("Meta de Ahorro", f"${ahorro_proyectado_mes:,.2f}", f"Extras: ${extras_mes:,.2f}")
+    with k3:
+        st.metric("IVA (15%) del Mes", f"${total_iva_mes:,.2f}", f"SOLCA: ${total_solca_mes:,.2f}")
+    with k4:
+        st.metric(
+            "Préstamos Pendientes",
+            f"Cobrar: ${prestamos_por_cobrar:,.2f}",
+            f"Pagar: ${prestamos_por_pagar:,.2f}",
         )
 
-    with c3:
-        modo_iva = st.radio(
-            "IVA (15%):",
-            ["Sin IVA / Exento", "Ya incluye IVA", "Sumar IVA (15%)"],
-            key="g_iva",
+    if cuotas_finales_info:
+        with st.expander("Progreso y cuota final de compras diferidas / recurrentes"):
+            for item_c in cuotas_finales_info:
+                st.markdown(f"- {item_c}")
+
+    if os.path.exists("index.html"):
+        with open("index.html", "r", encoding="utf-8") as f:
+            plantilla = Template(f.read())
+
+        fondo_uri_dash = cargar_fondo_inicio_uri()
+        fondo_b64_dash = fondo_uri_dash.split(",", 1)[1] if "," in fondo_uri_dash else ""
+
+        html_dashboard = plantilla.render(
+            usuario=st.session_state["usuario"],
+            mes_nombre=mes_nombre,
+            anio=anio_sel,
+            total_ingresos=total_ingresos_mes,
+            total_gastos=total_gastos_mes,
+            balance_neto=balance_neto,
+            num_tarjetas=len(tarjetas_detalle),
+            gastos=gastos_proyectados,
+            tarjetas=tarjetas_detalle,
+            fondo_capu_b64=fondo_b64_dash,
         )
-        aplica_solca = False
-        if not es_efectivo:
-            aplica_solca = st.checkbox("Aplicar 0.5% SOLCA", key="g_solca")
-        interes_pct = st.number_input("Interés adicional (%):", min_value=0.0, value=0.0, step=0.5, key="g_int")
+        alto_dinamico = max(
+            780,
+            640 + len(gastos_proyectados) * 52 + len(tarjetas_detalle) * 145,
+        )
+        components.html(html_dashboard, height=alto_dinamico, scrolling=True)
+    else:
+        st.error("No se encontró `index.html` en la raíz del proyecto.")
 
-    if st.button("Guardar Gasto", type="primary", key="btn_gasto", use_container_width=True):
-        if not concepto.strip() or monto_base <= 0:
-            st.error("Ingresa un concepto y un monto mayor a $0.00.")
-        else:
-            if modo_iva == "Sumar IVA (15%)":
-                subtotal = monto_base
-                iva = subtotal * 0.15
-                total_con_iva = subtotal + iva
-            elif modo_iva == "Ya incluye IVA":
-                subtotal = monto_base / 1.15
-                iva = monto_base - subtotal
-                total_con_iva = monto_base
-            else:
-                subtotal = monto_base
-                iva = 0.0
-                total_con_iva = monto_base
 
-            solca = (subtotal * 0.005) if aplica_solca else 0.0
-            total_operacion = (total_con_iva + solca) * (1.0 + (interes_pct / 100.0))
+# =========================================================
+# PESTAÑA 2: GESTIÓN DE MOVIMIENTOS Y CONFIGURACIÓN
+# =========================================================
+with tab_gestion:
+    st.markdown(
+        """
+        <div class="fp-glass-header">
+            <h2 class="fp-glass-title">Gestión de Movimientos y Configuración</h2>
+            <p class="fp-glass-subtitle">
+                Registra gastos con desglose inteligente, ingresos, préstamos y parámetros de tarjetas.
+            </p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
-            if es_efectivo or es_recurrente:
-                cuota_a_pagar = total_operacion
-            else:
-                cuota_a_pagar = total_operacion / max(1, int(cuotas_totales))
+    tab_gasto, tab_ingreso, tab_prestamos, tab_tarjetas = st.tabs(
+        [
+            "Registrar Gasto",
+            "Registrar Ingreso / Extra",
+            "Préstamos",
+            "Configurar Tarjetas",
+        ]
+    )
 
-            medio_final = (
-                f"{medio_pago} [{tarjeta_recurrente}]"
-                if (es_recurrente and tarjeta_recurrente)
-                else medio_pago
-            )
+    medios_opciones = [
+        f"{t['nombre']} (Corte día {t['dia_corte']})"
+        for t in st.session_state["tarjetas"]
+    ] + [
+        "Pago Recurrente Mensual",
+        "Efectivo / Transferencia",
+    ]
 
-            nuevo_gasto = {
-                "id": int(datetime.now(obtener_zona_local()).timestamp() * 1000),
-                "Mes": mes_nombre,
-                "Año": int(anio_sel),
-                "fecha_inicio": date(int(anio_sel), mes_numero, 1).strftime("%Y-%m-%d") if proyectar_meses else "",
-                "Concepto": concepto.strip(),
-                "Medio de Pago": medio_final,
-                "Recurrente": bool(es_recurrente),
-                "Cuota Actual": int(cuota_actual),
-                "Cuotas Totales": int(cuotas_totales),
-                "Monto Base": round(float(monto_base), 2),
-                "Subtotal": round(float(subtotal), 2),
-                "IVA (15%)": round(float(iva), 2),
-                "SOLCA (0.5%)": round(float(solca), 2),
-                "Cuota a Pagar": round(float(cuota_a_pagar), 2),
-            }
-            st.session_state["gastos"].append(nuevo_gasto)
+    with tab_gasto:
+        # Limpieza segura ANTES de instanciar los widgets (evita StreamlitWidgetAlreadyInstantiatedError)
+        if st.session_state.pop("limpiar_form_gasto", False):
             st.session_state["borrador_voz"] = None
             st.session_state["voz_frase_input"] = ""
             st.session_state["g_concepto"] = ""
             st.session_state["g_monto"] = 0.0
             st.session_state["g_ctot"] = 1
-            st.session_state["respuesta_capu"] = ""
-            st.session_state["gesto_gemini"] = ""
-            guardar_datos()
-            st.rerun()
 
-with tab_ingreso:
-    ci1, ci2, ci3 = st.columns(3)
-    with ci1:
-        fuente = st.text_input("Origen / Fuente:", placeholder="Ej. Sueldo, Video y fotografía, Empresa", key="i_fuente")
-    with ci2:
-        monto_ing = st.number_input("Monto ($):", min_value=0.0, value=0.0, step=10.0, key="i_monto")
-    with ci3:
-        tipo_ing = st.selectbox("Tipo:", ["Trabajo Extra / Freelance", "Ingreso Base / Sueldo"], key="i_tipo")
+        st.markdown("**Desglose inteligente con IA para rellenar los campos**")
 
-    fecha_ing = st.date_input("Fecha:", value=fecha_hoy, key="i_fecha")
-
-    if st.button("Guardar Ingreso", type="primary", key="btn_ingreso", use_container_width=True):
-        if not fuente.strip() or monto_ing <= 0:
-            st.error("Ingresa una fuente y un monto mayor a $0.00.")
-        else:
-            nuevo_ing = {
-                "id": int(datetime.now(obtener_zona_local()).timestamp() * 1000),
-                "Mes": mes_nombre,
-                "Año": int(anio_sel),
-                "Fuente": fuente.strip(),
-                "Tipo": tipo_ing,
-                "Monto": round(float(monto_ing), 2),
-                "Fecha": fecha_ing.strftime("%Y-%m-%d"),
-            }
-            st.session_state["ingresos"].append(nuevo_ing)
-            st.session_state["respuesta_capu"] = ""
-            st.session_state["gesto_gemini"] = ""
-            guardar_datos()
-            st.rerun()
-
-with tab_prestamos:
-    st.markdown(
-        """
-        <div class="fp-glass-header">
-            <h3 class="fp-glass-title" style="font-size:1.12rem;">Control de Préstamos (Recibidos y Otorgados)</h3>
-            <p class="fp-glass-subtitle">Administra montos prestados, abonos parciales y saldos pendientes.</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-    cp1, cp2, cp3 = st.columns(3)
-    with cp1:
-        p_tipo = st.selectbox(
-            "Tipo de movimiento:",
-            ["Yo presté (Por cobrar)", "Me prestaron (Por pagar)"],
-            key="p_tipo",
+        frase_voz = st.text_input(
+            "Describe tu compra para que la IA desglose:",
+            key="voz_frase_input",
+            placeholder="Ej. hoy hice una compra de 45 dolares en Supermaxi a 3 meses con Pacificard",
         )
-        p_persona = st.text_input(
-            "Persona / Entidad:",
-            placeholder="Ej. Carlos Pérez, Juan, Banco",
-            key="p_persona",
-        )
-    with cp2:
-        p_monto_tot = st.number_input(
-            "Monto total del préstamo ($):",
-            min_value=0.0,
-            value=0.0,
-            step=5.0,
-            key="p_monto_tot",
-        )
-        p_monto_pagado = st.number_input(
-            "Monto ya pagado / abonado ($):",
-            min_value=0.0,
-            value=0.0,
-            step=5.0,
-            key="p_monto_pagado",
-        )
-    with cp3:
-        p_fecha = st.date_input("Fecha del préstamo:", value=fecha_hoy, key="p_fecha")
-        p_pagado_chk = st.checkbox("¿Ya está pagado por completo?", value=False, key="p_pagado_chk")
-        p_nota = st.text_input("Nota / Detalle (opcional):", placeholder="Ej. Acordado pagar quincena", key="p_nota")
+        if st.button("Desglosar con IA y rellenar campos", key="btn_interpretar_voz"):
+            if frase_voz.strip():
+                b_txt = interpretar_dictado_gasto(frase_voz, st.session_state["tarjetas"], meses)
+                st.session_state["borrador_voz"] = b_txt
+                st.session_state["g_concepto"] = b_txt["concepto"]
+                st.session_state["g_monto"] = float(b_txt["monto"])
+                st.session_state["g_ctot"] = int(b_txt["cuotas"])
+                if b_txt["medio_pago"] in medios_opciones:
+                    st.session_state["g_medio"] = b_txt["medio_pago"]
+                st.session_state["g_iva"] = b_txt.get("iva", "Sin IVA / Exento")
+                st.rerun()
 
-    if st.button("Guardar Préstamo", type="primary", key="btn_guardar_prestamo", use_container_width=True):
-        if not p_persona.strip() or p_monto_tot <= 0:
-            st.error("Ingresa el nombre de la persona/entidad y un monto mayor a $0.00.")
-        else:
-            abonado_real = p_monto_tot if p_pagado_chk else min(float(p_monto_pagado), float(p_monto_tot))
-            esta_pagado = bool(p_pagado_chk or abonado_real >= p_monto_tot)
-            nuevo_prestamo = {
-                "id": int(datetime.now(obtener_zona_local()).timestamp() * 1000),
-                "Tipo": p_tipo,
-                "Persona": p_persona.strip(),
-                "Monto_Total": round(float(p_monto_tot), 2),
-                "Monto_Pagado": round(float(abonado_real), 2),
-                "Saldo_Pendiente": round(max(0.0, float(p_monto_tot) - float(abonado_real)), 2),
-                "Pagado": esta_pagado,
-                "Fecha": p_fecha.strftime("%Y-%m-%d"),
-                "Nota": p_nota.strip(),
-            }
-            st.session_state["prestamos"].append(nuevo_prestamo)
-            guardar_datos()
-            st.success("Préstamo registrado correctamente.")
-            st.rerun()
-
-    st.markdown("---")
-    if st.session_state["prestamos"]:
-        filas_p_vis = []
-        for pr in st.session_state["prestamos"]:
-            m_tot = float(pr.get("Monto_Total", 0.0))
-            m_pag = float(pr.get("Monto_Pagado", 0.0))
-            m_pen = max(0.0, m_tot - m_pag)
-            estado_txt = "Pagado" if (pr.get("Pagado") or m_pen <= 0.009) else "Pendiente"
-            filas_p_vis.append(
-                {
-                    "Tipo": pr.get("Tipo", ""),
-                    "Persona": pr.get("Persona", ""),
-                    "Monto Total ($)": round(m_tot, 2),
-                    "Pagado ($)": round(m_pag, 2),
-                    "Pendiente ($)": round(m_pen, 2),
-                    "Estado": estado_txt,
-                    "Fecha": pr.get("Fecha", ""),
-                    "Nota": pr.get("Nota", ""),
-                }
+        borrador = st.session_state.get("borrador_voz")
+        if borrador:
+            st.info(
+                f"Desglose sugerido: **{borrador['concepto']}** | **${borrador['monto']:.2f}** | "
+                f"**{borrador['cuotas']} cuota(s)** | **{borrador['medio_pago']}** | **{borrador.get('iva', 'Sin IVA / Exento')}**. "
+                "Verifica y guarda abajo:"
             )
-        st.dataframe(pd.DataFrame(filas_p_vis), use_container_width=True, hide_index=True)
 
-        mapa_p = {}
-        for idx, pr in enumerate(st.session_state["prestamos"]):
-            m_tot = float(pr.get("Monto_Total", 0.0))
-            m_pag = float(pr.get("Monto_Pagado", 0.0))
-            m_pen = max(0.0, m_tot - m_pag)
-            estado_txt = "Pagado" if (pr.get("Pagado") or m_pen <= 0.009) else f"Pendiente: ${m_pen:.2f}"
-            etiqueta = f"#{idx + 1} | {pr.get('Tipo', '')} | {pr.get('Persona', '')} | Total: ${m_tot:.2f} | {estado_txt}"
-            mapa_p[etiqueta] = pr["id"]
-        sel_p_lbl = st.selectbox("Actualizar abono, estado o eliminar préstamo:", list(mapa_p.keys()), key="sel_edit_p")
-        id_p = mapa_p[sel_p_lbl]
-        pos_p = next((i for i, item in enumerate(st.session_state["prestamos"]) if item["id"] == id_p), None)
+        if "g_concepto" not in st.session_state:
+            st.session_state["g_concepto"] = ""
 
-        if pos_p is not None:
-            reg_p = st.session_state["prestamos"][pos_p]
-            ep1, ep2, ep3 = st.columns([2, 1.5, 1.5])
-            with ep1:
-                nuevo_abonado = st.number_input(
-                    "Actualizar monto pagado ($):",
-                    min_value=0.0,
-                    max_value=float(reg_p["Monto_Total"]),
-                    value=min(float(reg_p.get("Monto_Pagado", 0.0)), float(reg_p["Monto_Total"])),
-                    step=1.0,
-                    key="ed_p_abonado",
-                )
-            with ep2:
-                marcar_pagado = st.checkbox(
-                    "Marcar como Pagado",
-                    value=bool(reg_p.get("Pagado", False)),
-                    key="ed_p_pagado",
-                )
-            with ep3:
-                st.write("")
-                bp1, bp2 = st.columns(2)
-                with bp1:
-                    if st.button("Actualizar", key="btn_upd_p", use_container_width=True):
-                        ab_final = float(reg_p["Monto_Total"]) if marcar_pagado else float(nuevo_abonado)
-                        st.session_state["prestamos"][pos_p]["Monto_Pagado"] = round(ab_final, 2)
-                        st.session_state["prestamos"][pos_p]["Saldo_Pendiente"] = round(
-                            max(0.0, float(reg_p["Monto_Total"]) - ab_final), 2
-                        )
-                        st.session_state["prestamos"][pos_p]["Pagado"] = bool(
-                            marcar_pagado or ab_final >= float(reg_p["Monto_Total"])
-                        )
-                        guardar_datos()
-                        st.rerun()
-                with bp2:
-                    if st.button("Eliminar", key="btn_del_p", use_container_width=True):
-                        st.session_state["prestamos"].pop(pos_p)
-                        guardar_datos()
-                        st.rerun()
-    else:
-        st.caption("Aún no tienes préstamos registrados.")
-
-with tab_tarjetas:
-    st.markdown(
-        """
-        <div class="fp-glass-header">
-            <h3 class="fp-glass-title" style="font-size:1.12rem;">Tarjetas de Crédito (Nombre, Corte, Pago y Máximo a Pagar)</h3>
-            <p class="fp-glass-subtitle">Define fechas de corte, vencimiento y límite máximo por tarjeta.</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-    num_t = st.number_input(
-        "Cantidad de tarjetas configuradas:",
-        min_value=1,
-        max_value=10,
-        value=max(1, len(st.session_state["tarjetas"])),
-        key="num_tarjetas_cfg",
-    )
-
-    nuevas_tarjetas = []
-    for idx in range(int(num_t)):
-        actual = (
-            st.session_state["tarjetas"][idx]
-            if idx < len(st.session_state["tarjetas"])
-            else {"nombre": f"Tarjeta {idx + 1}", "dia_corte": 19, "dia_pago": 10, "maximo_pagar": 300.0}
+        concepto = st.text_input(
+            "Concepto / Establecimiento:",
+            placeholder="Ej. GanaVacaciones, Supermaxi, Gasolina, Netflix",
+            key="g_concepto",
         )
-        st.markdown(f"**Tarjeta #{idx + 1}**")
-        ct1, ct2, ct3, ct4 = st.columns([2, 1, 1, 1.5])
-        with ct1:
-            t_nom = st.text_input("Nombre de la tarjeta:", value=actual.get("nombre", f"Tarjeta {idx + 1}"), key=f"t_nom_{idx}")
-        with ct2:
-            t_cor = st.number_input("Día de corte:", min_value=1, max_value=31, value=int(actual.get("dia_corte", 19)), key=f"t_cor_{idx}")
-        with ct3:
-            t_pag = st.number_input("Día límite pago:", min_value=1, max_value=31, value=int(actual.get("dia_pago", 10)), key=f"t_pag_{idx}")
-        with ct4:
-            t_max = st.number_input(
-                "Máximo a pagar ($):",
+
+        sug_cuota_tot = 1
+        sug_cuota_act = 1
+        sug_monto = 0.0
+        sug_medio = None
+        encontrado = False
+        norm_c = normalizar_texto(concepto)
+
+        if not borrador and norm_c and st.session_state["gastos"]:
+            for prev in reversed(st.session_state["gastos"]):
+                if normalizar_texto(prev.get("Concepto", "")) == norm_c:
+                    encontrado = True
+                    sug_cuota_tot = int(prev.get("Cuotas Totales", 1))
+                    prev_act = int(prev.get("Cuota Actual", 1))
+                    sug_cuota_act = min(prev_act + 1, sug_cuota_tot) if prev.get("Recurrente") else prev_act
+                    sug_monto = float(prev.get("Monto Base", 0.0))
+                    sug_medio = prev.get("Medio de Pago")
+                    break
+
+        if encontrado:
+            st.info(f"Registro previo de **{concepto}** detectado: cuota sugerida **{sug_cuota_act}/{sug_cuota_tot}**.")
+
+        if "g_monto" not in st.session_state:
+            st.session_state["g_monto"] = float(sug_monto) if encontrado else 0.0
+        if "g_medio" not in st.session_state or st.session_state["g_medio"] not in medios_opciones:
+            st.session_state["g_medio"] = sug_medio if sug_medio in medios_opciones else medios_opciones[0]
+
+        c1, c2, c3 = st.columns(3)
+        with c1:
+            monto_base = st.number_input(
+                "Monto ($):",
                 min_value=0.0,
-                value=float(actual.get("maximo_pagar", 300.0)),
-                step=10.0,
-                key=f"t_max_{idx}",
+                step=0.01,
+                key="g_monto",
             )
-        nuevas_tarjetas.append(
-            {
-                "nombre": t_nom.strip() or f"Tarjeta {idx + 1}",
-                "dia_corte": int(t_cor),
-                "dia_pago": int(t_pag),
-                "maximo_pagar": round(float(t_max), 2),
-            }
-        )
+            medio_pago = st.selectbox("Medio de pago:", medios_opciones, key="g_medio")
 
-    if st.button("Guardar Tarjetas", type="primary", key="btn_save_tarjetas", use_container_width=True):
-        st.session_state["tarjetas"] = nuevas_tarjetas
-        guardar_datos()
-        st.success("Tarjetas actualizadas en FinanzaPro.")
-        st.rerun()
+            tarjeta_recurrente = ""
+            if medio_pago == "Pago Recurrente Mensual":
+                nombres_t = [t["nombre"] for t in st.session_state["tarjetas"]] + ["Débito / Cuenta"]
+                tarjeta_recurrente = st.selectbox(
+                    "Tarjeta / origen del pago recurrente:",
+                    nombres_t,
+                    key="g_tarj_rec",
+                )
 
+        with c2:
+            es_efectivo = medio_pago == "Efectivo / Transferencia"
+            es_recurrente = medio_pago == "Pago Recurrente Mensual"
 
-# ---------------------------------------------------------
-# 4. EDITAR O ELIMINAR REGISTROS + EXPORTAR EXCEL Y PDF
-# ---------------------------------------------------------
-st.markdown(
-    """
-    <div id="seccion-editar-exportar" class="fp-glass-header" style="margin-top: 1.4rem;">
-        <h2 class="fp-glass-title">Editar / Eliminar Registros y Exportar</h2>
-        <p class="fp-glass-subtitle">
-            Desplázate por tus movimientos registrados para actualizarlos, eliminarlos o descargar tus reportes.
-        </p>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
+            if "g_ctot" not in st.session_state:
+                st.session_state["g_ctot"] = int(sug_cuota_tot) if encontrado else (40 if es_recurrente else 1)
 
-e1, e2 = st.columns(2)
-
-with e1:
-    st.markdown("**Gastos registrados**")
-    if st.session_state["gastos"]:
-        items_g_html = "".join(
-            f'<div class="fp-scroll-row">'
-            f'<span><strong>{g["Concepto"]}</strong> <span class="fp-scroll-meta">({g["Cuota Actual"]}/{g["Cuotas Totales"]} · {g["Medio de Pago"]})</span></span>'
-            f'<span><strong>${g["Cuota a Pagar"]:.2f}</strong></span>'
-            f'</div>'
-            for g in st.session_state["gastos"]
-        )
-        st.markdown(f'<div class="fp-scroll-list">{items_g_html}</div>', unsafe_allow_html=True)
-
-        mapa_g = {
-            f"#{idx + 1} | {g['Concepto']} | ${g['Cuota a Pagar']:.2f} ({g['Cuota Actual']}/{g['Cuotas Totales']})": g["id"]
-            for idx, g in enumerate(st.session_state["gastos"])
-        }
-        sel_g_label = st.selectbox("Selecciona un gasto:", list(mapa_g.keys()), key="sel_edit_g")
-        id_g = mapa_g[sel_g_label]
-        pos_real = next((i for i, item in enumerate(st.session_state["gastos"]) if item["id"] == id_g), None)
-
-        if pos_real is not None:
-            reg_g = st.session_state["gastos"][pos_real]
-            n_conc = st.text_input("Concepto:", value=reg_g["Concepto"], key="ed_g_conc")
-            n_pagar = st.number_input("Cuota a pagar ($):", min_value=0.0, value=float(reg_g["Cuota a Pagar"]), step=0.01, key="ed_g_pagar")
-            c_a, c_b = st.columns(2)
-            with c_b:
-                n_ctot = st.number_input("Cuotas totales:", min_value=1, max_value=120, value=int(reg_g["Cuotas Totales"]), key="ed_g_ct")
-            with c_a:
-                n_cact = st.number_input(
+            if es_efectivo:
+                cuotas_totales = 1
+                cuota_actual = 1
+                st.caption("Pago directo (1 cuota).")
+            else:
+                cuotas_totales = st.number_input(
+                    "Número total de cuotas:",
+                    min_value=1,
+                    max_value=120,
+                    key="g_ctot",
+                )
+                cuota_actual = st.number_input(
                     "Cuota actual:",
                     min_value=1,
-                    max_value=int(n_ctot),
-                    value=min(int(reg_g["Cuota Actual"]), int(n_ctot)),
-                    key="ed_g_ca",
+                    max_value=int(cuotas_totales),
+                    value=min(int(sug_cuota_act), int(cuotas_totales)) if encontrado else 1,
+                    key="g_cact",
+                )
+            proyectar_meses = st.checkbox(
+                "Proyectar cuotas automáticamente en meses siguientes (1/3 -> 2/3 -> 3/3)",
+                value=True,
+                key="g_proy",
+            )
+
+        with c3:
+            modo_iva = st.radio(
+                "IVA (15%):",
+                ["Sin IVA / Exento", "Ya incluye IVA", "Sumar IVA (15%)"],
+                key="g_iva",
+            )
+            aplica_solca = False
+            if not es_efectivo:
+                aplica_solca = st.checkbox("Aplicar 0.5% SOLCA", key="g_solca")
+            interes_pct = st.number_input("Interés adicional (%):", min_value=0.0, value=0.0, step=0.5, key="g_int")
+
+        if st.button("Guardar Gasto", type="primary", key="btn_gasto", use_container_width=True):
+            if not concepto.strip() or monto_base <= 0:
+                st.error("Ingresa un concepto y un monto mayor a $0.00.")
+            else:
+                if modo_iva == "Sumar IVA (15%)":
+                    subtotal = monto_base
+                    iva = subtotal * 0.15
+                    total_con_iva = subtotal + iva
+                elif modo_iva == "Ya incluye IVA":
+                    subtotal = monto_base / 1.15
+                    iva = monto_base - subtotal
+                    total_con_iva = monto_base
+                else:
+                    subtotal = monto_base
+                    iva = 0.0
+                    total_con_iva = monto_base
+
+                solca = (subtotal * 0.005) if aplica_solca else 0.0
+                total_operacion = (total_con_iva + solca) * (1.0 + (interes_pct / 100.0))
+
+                if es_efectivo or es_recurrente:
+                    cuota_a_pagar = total_operacion
+                else:
+                    cuota_a_pagar = total_operacion / max(1, int(cuotas_totales))
+
+                medio_final = (
+                    f"{medio_pago} [{tarjeta_recurrente}]"
+                    if (es_recurrente and tarjeta_recurrente)
+                    else medio_pago
                 )
 
-            b_upd, b_del = st.columns(2)
-            with b_upd:
-                if st.button("Guardar cambio", key="btn_upd_g", use_container_width=True):
-                    st.session_state["gastos"][pos_real]["Concepto"] = n_conc.strip() or reg_g["Concepto"]
-                    st.session_state["gastos"][pos_real]["Cuota a Pagar"] = round(float(n_pagar), 2)
-                    st.session_state["gastos"][pos_real]["Cuota Actual"] = min(int(n_cact), int(n_ctot))
-                    st.session_state["gastos"][pos_real]["Cuotas Totales"] = int(n_ctot)
-                    guardar_datos()
-                    st.rerun()
-            with b_del:
-                if st.button("Eliminar gasto", key="btn_del_g", use_container_width=True):
-                    st.session_state["gastos"].pop(pos_real)
-                    guardar_datos()
-                    st.rerun()
-    else:
-        st.caption("Sin gastos registrados todavía.")
-
-with e2:
-    st.markdown("**Ingresos registrados**")
-    if st.session_state["ingresos"]:
-        items_i_html = "".join(
-            f'<div class="fp-scroll-row">'
-            f'<span><strong>{i["Fuente"]}</strong> <span class="fp-scroll-meta">({i["Tipo"]} · {i["Fecha"]})</span></span>'
-            f'<span><strong>${i["Monto"]:.2f}</strong></span>'
-            f'</div>'
-            for i in st.session_state["ingresos"]
-        )
-        st.markdown(f'<div class="fp-scroll-list">{items_i_html}</div>', unsafe_allow_html=True)
-
-        mapa_i = {
-            f"#{idx + 1} | {i['Fuente']} | ${i['Monto']:.2f} ({i['Fecha']})": i["id"]
-            for idx, i in enumerate(st.session_state["ingresos"])
-        }
-        sel_i_label = st.selectbox("Selecciona un ingreso:", list(mapa_i.keys()), key="sel_edit_i")
-        id_i = mapa_i[sel_i_label]
-        pos_i = next((k for k, item in enumerate(st.session_state["ingresos"]) if item["id"] == id_i), None)
-
-        if pos_i is not None:
-            reg_i = st.session_state["ingresos"][pos_i]
-            n_fuen = st.text_input("Fuente:", value=reg_i["Fuente"], key="ed_i_fuen")
-            n_mont = st.number_input("Monto ($):", min_value=0.0, value=float(reg_i["Monto"]), step=0.01, key="ed_i_mont")
-
-            bi_upd, bi_del = st.columns(2)
-            with bi_upd:
-                if st.button("Guardar ingreso", key="btn_upd_i", use_container_width=True):
-                    st.session_state["ingresos"][pos_i]["Fuente"] = n_fuen.strip() or reg_i["Fuente"]
-                    st.session_state["ingresos"][pos_i]["Monto"] = round(float(n_mont), 2)
-                    guardar_datos()
-                    st.rerun()
-            with bi_del:
-                if st.button("Eliminar ingreso", key="btn_del_i", use_container_width=True):
-                    st.session_state["ingresos"].pop(pos_i)
-                    guardar_datos()
-                    st.rerun()
-    else:
-        st.caption("Sin ingresos registrados todavía.")
-
-st.markdown("<div style='height: 12px;'></div>", unsafe_allow_html=True)
-ex1, ex2 = st.columns(2)
-
-cols_export_gastos = [
-    "Concepto", "Medio de Pago", "Cuota Progreso",
-    "Subtotal", "IVA (15%)", "SOLCA (0.5%)", "Monto a Pagar",
-]
-
-with ex1:
-    buf_xlsx = io.BytesIO()
-    hojas_usadas = set()
-    with pd.ExcelWriter(buf_xlsx, engine="openpyxl") as writer:
-        df_res = pd.DataFrame(
-            [
-                {
-                    "Usuario": st.session_state["usuario"],
+                nuevo_gasto = {
+                    "id": int(datetime.now(obtener_zona_local()).timestamp() * 1000),
                     "Mes": mes_nombre,
                     "Año": int(anio_sel),
-                    "Total_Ingresos": round(total_ingresos_mes, 2),
-                    "Gastos_Mes": round(total_gastos_mes, 2),
-                    "Balance_Neto": round(balance_neto, 2),
-                    "Limite_Gasto": round(limite_gasto_mensual, 2),
-                    "Disponible_Cupo": round(disponible_mes, 2),
-                    "Ahorro_Proyectado": round(ahorro_proyectado_mes, 2),
-                    "IVA_15": round(total_iva_mes, 2),
-                    "SOLCA_05": round(total_solca_mes, 2),
-                    "Prestamos_Por_Cobrar": round(prestamos_por_cobrar, 2),
-                    "Prestamos_Por_Pagar": round(prestamos_por_pagar, 2),
+                    "fecha_inicio": date(int(anio_sel), mes_numero, 1).strftime("%Y-%m-%d") if proyectar_meses else "",
+                    "Concepto": concepto.strip(),
+                    "Medio de Pago": medio_final,
+                    "Recurrente": bool(es_recurrente),
+                    "Cuota Actual": int(cuota_actual),
+                    "Cuotas Totales": int(cuotas_totales),
+                    "Monto Base": round(float(monto_base), 2),
+                    "Subtotal": round(float(subtotal), 2),
+                    "IVA (15%)": round(float(iva), 2),
+                    "SOLCA (0.5%)": round(float(solca), 2),
+                    "Cuota a Pagar": round(float(cuota_a_pagar), 2),
                 }
-            ]
+                st.session_state["gastos"].append(nuevo_gasto)
+                st.session_state["limpiar_form_gasto"] = True
+                st.session_state["respuesta_capu"] = ""
+                st.session_state["gesto_gemini"] = ""
+                guardar_datos()
+                st.rerun()
+
+    with tab_ingreso:
+        ci1, ci2, ci3 = st.columns(3)
+        with ci1:
+            fuente = st.text_input("Origen / Fuente:", placeholder="Ej. Sueldo, Video y fotografía, Empresa", key="i_fuente")
+        with ci2:
+            monto_ing = st.number_input("Monto ($):", min_value=0.0, value=0.0, step=10.0, key="i_monto")
+        with ci3:
+            tipo_ing = st.selectbox("Tipo:", ["Trabajo Extra / Freelance", "Ingreso Base / Sueldo"], key="i_tipo")
+
+        fecha_ing = st.date_input("Fecha:", value=fecha_hoy, key="i_fecha")
+
+        if st.button("Guardar Ingreso", type="primary", key="btn_ingreso", use_container_width=True):
+            if not fuente.strip() or monto_ing <= 0:
+                st.error("Ingresa una fuente y un monto mayor a $0.00.")
+            else:
+                nuevo_ing = {
+                    "id": int(datetime.now(obtener_zona_local()).timestamp() * 1000),
+                    "Mes": mes_nombre,
+                    "Año": int(anio_sel),
+                    "Fuente": fuente.strip(),
+                    "Tipo": tipo_ing,
+                    "Monto": round(float(monto_ing), 2),
+                    "Fecha": fecha_ing.strftime("%Y-%m-%d"),
+                }
+                st.session_state["ingresos"].append(nuevo_ing)
+                st.session_state["respuesta_capu"] = ""
+                st.session_state["gesto_gemini"] = ""
+                guardar_datos()
+                st.rerun()
+
+    with tab_prestamos:
+        st.markdown("**Control de Préstamos (Recibidos y Otorgados)**")
+        cp1, cp2, cp3 = st.columns(3)
+        with cp1:
+            p_tipo = st.selectbox(
+                "Tipo de movimiento:",
+                ["Yo presté (Por cobrar)", "Me prestaron (Por pagar)"],
+                key="p_tipo",
+            )
+            p_persona = st.text_input(
+                "Persona / Entidad:",
+                placeholder="Ej. Carlos Pérez, Juan, Banco",
+                key="p_persona",
+            )
+        with cp2:
+            p_monto_tot = st.number_input(
+                "Monto total del préstamo ($):",
+                min_value=0.0,
+                value=0.0,
+                step=5.0,
+                key="p_monto_tot",
+            )
+            p_monto_pagado = st.number_input(
+                "Monto ya pagado / abonado ($):",
+                min_value=0.0,
+                value=0.0,
+                step=5.0,
+                key="p_monto_pagado",
+            )
+        with cp3:
+            p_fecha = st.date_input("Fecha del préstamo:", value=fecha_hoy, key="p_fecha")
+            p_pagado_chk = st.checkbox("¿Ya está pagado por completo?", value=False, key="p_pagado_chk")
+            p_nota = st.text_input("Nota / Detalle (opcional):", placeholder="Ej. Acordado pagar quincena", key="p_nota")
+
+        if st.button("Guardar Préstamo", type="primary", key="btn_guardar_prestamo", use_container_width=True):
+            if not p_persona.strip() or p_monto_tot <= 0:
+                st.error("Ingresa el nombre de la persona/entidad y un monto mayor a $0.00.")
+            else:
+                abonado_real = p_monto_tot if p_pagado_chk else min(float(p_monto_pagado), float(p_monto_tot))
+                esta_pagado = bool(p_pagado_chk or abonado_real >= p_monto_tot)
+                nuevo_prestamo = {
+                    "id": int(datetime.now(obtener_zona_local()).timestamp() * 1000),
+                    "Tipo": p_tipo,
+                    "Persona": p_persona.strip(),
+                    "Monto_Total": round(float(p_monto_tot), 2),
+                    "Monto_Pagado": round(float(abonado_real), 2),
+                    "Saldo_Pendiente": round(max(0.0, float(p_monto_tot) - float(abonado_real)), 2),
+                    "Pagado": esta_pagado,
+                    "Fecha": p_fecha.strftime("%Y-%m-%d"),
+                    "Nota": p_nota.strip(),
+                }
+                st.session_state["prestamos"].append(nuevo_prestamo)
+                guardar_datos()
+                st.success("Préstamo registrado correctamente.")
+                st.rerun()
+
+        st.markdown("---")
+        if st.session_state["prestamos"]:
+            filas_p_vis = []
+            for pr in st.session_state["prestamos"]:
+                m_tot = float(pr.get("Monto_Total", 0.0))
+                m_pag = float(pr.get("Monto_Pagado", 0.0))
+                m_pen = max(0.0, m_tot - m_pag)
+                estado_txt = "Pagado" if (pr.get("Pagado") or m_pen <= 0.009) else "Pendiente"
+                filas_p_vis.append(
+                    {
+                        "Tipo": pr.get("Tipo", ""),
+                        "Persona": pr.get("Persona", ""),
+                        "Monto Total ($)": round(m_tot, 2),
+                        "Pagado ($)": round(m_pag, 2),
+                        "Pendiente ($)": round(m_pen, 2),
+                        "Estado": estado_txt,
+                        "Fecha": pr.get("Fecha", ""),
+                        "Nota": pr.get("Nota", ""),
+                    }
+                )
+            st.dataframe(pd.DataFrame(filas_p_vis), use_container_width=True, hide_index=True)
+
+            mapa_p = {}
+            for idx, pr in enumerate(st.session_state["prestamos"]):
+                m_tot = float(pr.get("Monto_Total", 0.0))
+                m_pag = float(pr.get("Monto_Pagado", 0.0))
+                m_pen = max(0.0, m_tot - m_pag)
+                estado_txt = "Pagado" if (pr.get("Pagado") or m_pen <= 0.009) else f"Pendiente: ${m_pen:.2f}"
+                etiqueta = f"#{idx + 1} | {pr.get('Tipo', '')} | {pr.get('Persona', '')} | Total: ${m_tot:.2f} | {estado_txt}"
+                mapa_p[etiqueta] = pr["id"]
+            sel_p_lbl = st.selectbox("Actualizar abono, estado o eliminar préstamo:", list(mapa_p.keys()), key="sel_edit_p")
+            id_p = mapa_p[sel_p_lbl]
+            pos_p = next((i for i, item in enumerate(st.session_state["prestamos"]) if item["id"] == id_p), None)
+
+            if pos_p is not None:
+                reg_p = st.session_state["prestamos"][pos_p]
+                ep1, ep2, ep3 = st.columns([2, 1.5, 1.5])
+                with ep1:
+                    nuevo_abonado = st.number_input(
+                        "Actualizar monto pagado ($):",
+                        min_value=0.0,
+                        max_value=float(reg_p["Monto_Total"]),
+                        value=min(float(reg_p.get("Monto_Pagado", 0.0)), float(reg_p["Monto_Total"])),
+                        step=1.0,
+                        key="ed_p_abonado",
+                    )
+                with ep2:
+                    marcar_pagado = st.checkbox(
+                        "Marcar como Pagado",
+                        value=bool(reg_p.get("Pagado", False)),
+                        key="ed_p_pagado",
+                    )
+                with ep3:
+                    st.write("")
+                    bp1, bp2 = st.columns(2)
+                    with bp1:
+                        if st.button("Actualizar", key="btn_upd_p", use_container_width=True):
+                            ab_final = float(reg_p["Monto_Total"]) if marcar_pagado else float(nuevo_abonado)
+                            st.session_state["prestamos"][pos_p]["Monto_Pagado"] = round(ab_final, 2)
+                            st.session_state["prestamos"][pos_p]["Saldo_Pendiente"] = round(
+                                max(0.0, float(reg_p["Monto_Total"]) - ab_final), 2
+                            )
+                            st.session_state["prestamos"][pos_p]["Pagado"] = bool(
+                                marcar_pagado or ab_final >= float(reg_p["Monto_Total"])
+                            )
+                            guardar_datos()
+                            st.rerun()
+                    with bp2:
+                        if st.button("Eliminar", key="btn_del_p", use_container_width=True):
+                            st.session_state["prestamos"].pop(pos_p)
+                            guardar_datos()
+                            st.rerun()
+        else:
+            st.caption("Aún no tienes préstamos registrados.")
+
+    with tab_tarjetas:
+        st.markdown("**Tarjetas de Crédito (Nombre, Corte, Pago y Máximo a Pagar)**")
+        num_t = st.number_input(
+            "Cantidad de tarjetas configuradas:",
+            min_value=1,
+            max_value=10,
+            value=max(1, len(st.session_state["tarjetas"])),
+            key="num_tarjetas_cfg",
         )
-        df_res.to_excel(writer, sheet_name=nombre_hoja_excel("Resumen", hojas_usadas), index=False)
 
-        if tarjetas_detalle:
-            pd.DataFrame(tarjetas_detalle).to_excel(
-                writer, sheet_name=nombre_hoja_excel("Tarjetas", hojas_usadas), index=False
+        nuevas_tarjetas = []
+        for idx in range(int(num_t)):
+            actual = (
+                st.session_state["tarjetas"][idx]
+                if idx < len(st.session_state["tarjetas"])
+                else {"nombre": f"Tarjeta {idx + 1}", "dia_corte": 19, "dia_pago": 10, "maximo_pagar": 300.0}
+            )
+            st.markdown(f"**Tarjeta #{idx + 1}**")
+            ct1, ct2, ct3, ct4 = st.columns([2, 1, 1, 1.5])
+            with ct1:
+                t_nom = st.text_input("Nombre de la tarjeta:", value=actual.get("nombre", f"Tarjeta {idx + 1}"), key=f"t_nom_{idx}")
+            with ct2:
+                t_cor = st.number_input("Día de corte:", min_value=1, max_value=31, value=int(actual.get("dia_corte", 19)), key=f"t_cor_{idx}")
+            with ct3:
+                t_pag = st.number_input("Día límite pago:", min_value=1, max_value=31, value=int(actual.get("dia_pago", 10)), key=f"t_pag_{idx}")
+            with ct4:
+                t_max = st.number_input(
+                    "Máximo a pagar ($):",
+                    min_value=0.0,
+                    value=float(actual.get("maximo_pagar", 300.0)),
+                    step=10.0,
+                    key=f"t_max_{idx}",
+                )
+            nuevas_tarjetas.append(
+                {
+                    "nombre": t_nom.strip() or f"Tarjeta {idx + 1}",
+                    "dia_corte": int(t_cor),
+                    "dia_pago": int(t_pag),
+                    "maximo_pagar": round(float(t_max), 2),
+                }
             )
 
-        if gastos_proyectados:
-            df_g_all = pd.DataFrame(gastos_proyectados)[cols_export_gastos]
-            df_g_all.to_excel(
-                writer, sheet_name=nombre_hoja_excel("Gastos_Mes", hojas_usadas), index=False
-            )
+        if st.button("Guardar Tarjetas", type="primary", key="btn_save_tarjetas", use_container_width=True):
+            st.session_state["tarjetas"] = nuevas_tarjetas
+            guardar_datos()
+            st.success("Tarjetas actualizadas en FinanzaPro.")
+            st.rerun()
 
-            indices_asignados = set()
-            for t in tarjetas_detalle:
-                norm_t = normalizar_texto(t["nombre"])
-                filas_t = [
-                    gp for idx_gp, gp in enumerate(gastos_proyectados)
-                    if norm_t and norm_t in normalizar_texto(gp["Medio de Pago"])
+
+# =========================================================
+# PESTAÑA 3: REGISTROS Y EXPORTAR (EDICIÓN Y DESCARGAS)
+# =========================================================
+with tab_registros:
+    st.markdown(
+        """
+        <div id="seccion-editar-exportar" class="fp-glass-header">
+            <h2 class="fp-glass-title">Registros y Exportar</h2>
+            <p class="fp-glass-subtitle">
+                Edita o elimina tus movimientos registrados y descarga tus reportes mensuales en Excel o PDF.
+            </p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    e1, e2 = st.columns(2)
+
+    with e1:
+        st.markdown("**Gastos registrados**")
+        if st.session_state["gastos"]:
+            items_g_html = "".join(
+                f'<div class="fp-scroll-row">'
+                f'<span><strong>{g["Concepto"]}</strong> <span class="fp-scroll-meta">({g["Cuota Actual"]}/{g["Cuotas Totales"]} · {g["Medio de Pago"]})</span></span>'
+                f'<span><strong>${g["Cuota a Pagar"]:.2f}</strong></span>'
+                f'</div>'
+                for g in st.session_state["gastos"]
+            )
+            st.markdown(f'<div class="fp-scroll-list">{items_g_html}</div>', unsafe_allow_html=True)
+
+            mapa_g = {
+                f"#{idx + 1} | {g['Concepto']} | ${g['Cuota a Pagar']:.2f} ({g['Cuota Actual']}/{g['Cuotas Totales']})": g["id"]
+                for idx, g in enumerate(st.session_state["gastos"])
+            }
+            sel_g_label = st.selectbox("Selecciona un gasto:", list(mapa_g.keys()), key="sel_edit_g")
+            id_g = mapa_g[sel_g_label]
+            pos_real = next((i for i, item in enumerate(st.session_state["gastos"]) if item["id"] == id_g), None)
+
+            if pos_real is not None:
+                reg_g = st.session_state["gastos"][pos_real]
+                n_conc = st.text_input("Concepto:", value=reg_g["Concepto"], key="ed_g_conc")
+                n_pagar = st.number_input("Cuota a pagar ($):", min_value=0.0, value=float(reg_g["Cuota a Pagar"]), step=0.01, key="ed_g_pagar")
+                c_a, c_b = st.columns(2)
+                with c_b:
+                    n_ctot = st.number_input("Cuotas totales:", min_value=1, max_value=120, value=int(reg_g["Cuotas Totales"]), key="ed_g_ct")
+                with c_a:
+                    n_cact = st.number_input(
+                        "Cuota actual:",
+                        min_value=1,
+                        max_value=int(n_ctot),
+                        value=min(int(reg_g["Cuota Actual"]), int(n_ctot)),
+                        key="ed_g_ca",
+                    )
+
+                b_upd, b_del = st.columns(2)
+                with b_upd:
+                    if st.button("Guardar cambio", key="btn_upd_g", use_container_width=True):
+                        st.session_state["gastos"][pos_real]["Concepto"] = n_conc.strip() or reg_g["Concepto"]
+                        st.session_state["gastos"][pos_real]["Cuota a Pagar"] = round(float(n_pagar), 2)
+                        st.session_state["gastos"][pos_real]["Cuota Actual"] = min(int(n_cact), int(n_ctot))
+                        st.session_state["gastos"][pos_real]["Cuotas Totales"] = int(n_ctot)
+                        guardar_datos()
+                        st.rerun()
+                with b_del:
+                    if st.button("Eliminar gasto", key="btn_del_g", use_container_width=True):
+                        st.session_state["gastos"].pop(pos_real)
+                        guardar_datos()
+                        st.rerun()
+        else:
+            st.caption("Sin gastos registrados todavía.")
+
+    with e2:
+        st.markdown("**Ingresos registrados**")
+        if st.session_state["ingresos"]:
+            items_i_html = "".join(
+                f'<div class="fp-scroll-row">'
+                f'<span><strong>{i["Fuente"]}</strong> <span class="fp-scroll-meta">({i["Tipo"]} · {i["Fecha"]})</span></span>'
+                f'<span><strong>${i["Monto"]:.2f}</strong></span>'
+                f'</div>'
+                for i in st.session_state["ingresos"]
+            )
+            st.markdown(f'<div class="fp-scroll-list">{items_i_html}</div>', unsafe_allow_html=True)
+
+            mapa_i = {
+                f"#{idx + 1} | {i['Fuente']} | ${i['Monto']:.2f} ({i['Fecha']})": i["id"]
+                for idx, i in enumerate(st.session_state["ingresos"])
+            }
+            sel_i_label = st.selectbox("Selecciona un ingreso:", list(mapa_i.keys()), key="sel_edit_i")
+            id_i = mapa_i[sel_i_label]
+            pos_i = next((k for k, item in enumerate(st.session_state["ingresos"]) if item["id"] == id_i), None)
+
+            if pos_i is not None:
+                reg_i = st.session_state["ingresos"][pos_i]
+                n_fuen = st.text_input("Fuente:", value=reg_i["Fuente"], key="ed_i_fuen")
+                n_mont = st.number_input("Monto ($):", min_value=0.0, value=float(reg_i["Monto"]), step=0.01, key="ed_i_mont")
+
+                bi_upd, bi_del = st.columns(2)
+                with bi_upd:
+                    if st.button("Guardar ingreso", key="btn_upd_i", use_container_width=True):
+                        st.session_state["ingresos"][pos_i]["Fuente"] = n_fuen.strip() or reg_i["Fuente"]
+                        st.session_state["ingresos"][pos_i]["Monto"] = round(float(n_mont), 2)
+                        guardar_datos()
+                        st.rerun()
+                with bi_del:
+                    if st.button("Eliminar ingreso", key="btn_del_i", use_container_width=True):
+                        st.session_state["ingresos"].pop(pos_i)
+                        guardar_datos()
+                        st.rerun()
+        else:
+            st.caption("Sin ingresos registrados todavía.")
+
+    st.markdown("---")
+    st.markdown("**Exportar Reportes del Período**")
+    ex1, ex2 = st.columns(2)
+
+    cols_export_gastos = [
+        "Concepto", "Medio de Pago", "Cuota Progreso",
+        "Subtotal", "IVA (15%)", "SOLCA (0.5%)", "Monto a Pagar",
+    ]
+
+    with ex1:
+        buf_xlsx = io.BytesIO()
+        hojas_usadas = set()
+        with pd.ExcelWriter(buf_xlsx, engine="openpyxl") as writer:
+            df_res = pd.DataFrame(
+                [
+                    {
+                        "Usuario": st.session_state["usuario"],
+                        "Mes": mes_nombre,
+                        "Año": int(anio_sel),
+                        "Total_Ingresos": round(total_ingresos_mes, 2),
+                        "Gastos_Mes": round(total_gastos_mes, 2),
+                        "Balance_Neto": round(balance_neto, 2),
+                        "Limite_Gasto": round(limite_gasto_mensual, 2),
+                        "Disponible_Cupo": round(disponible_mes, 2),
+                        "Ahorro_Proyectado": round(ahorro_proyectado_mes, 2),
+                        "IVA_15": round(total_iva_mes, 2),
+                        "SOLCA_05": round(total_solca_mes, 2),
+                        "Prestamos_Por_Cobrar": round(prestamos_por_cobrar, 2),
+                        "Prestamos_Por_Pagar": round(prestamos_por_pagar, 2),
+                    }
                 ]
-                for idx_gp, gp in enumerate(gastos_proyectados):
-                    if norm_t and norm_t in normalizar_texto(gp["Medio de Pago"]):
-                        indices_asignados.add(idx_gp)
-                if filas_t:
-                    pd.DataFrame(filas_t)[cols_export_gastos].to_excel(
+            )
+            df_res.to_excel(writer, sheet_name=nombre_hoja_excel("Resumen", hojas_usadas), index=False)
+
+            if tarjetas_detalle:
+                pd.DataFrame(tarjetas_detalle).to_excel(
+                    writer, sheet_name=nombre_hoja_excel("Tarjetas", hojas_usadas), index=False
+                )
+
+            if gastos_proyectados:
+                df_g_all = pd.DataFrame(gastos_proyectados)[cols_export_gastos]
+                df_g_all.to_excel(
+                    writer, sheet_name=nombre_hoja_excel("Gastos_Mes", hojas_usadas), index=False
+                )
+
+                indices_asignados = set()
+                for t in tarjetas_detalle:
+                    norm_t = normalizar_texto(t["nombre"])
+                    filas_t = [
+                        gp for idx_gp, gp in enumerate(gastos_proyectados)
+                        if norm_t and norm_t in normalizar_texto(gp["Medio de Pago"])
+                    ]
+                    for idx_gp, gp in enumerate(gastos_proyectados):
+                        if norm_t and norm_t in normalizar_texto(gp["Medio de Pago"]):
+                            indices_asignados.add(idx_gp)
+                    if filas_t:
+                        pd.DataFrame(filas_t)[cols_export_gastos].to_excel(
+                            writer,
+                            sheet_name=nombre_hoja_excel(t["nombre"], hojas_usadas),
+                            index=False,
+                        )
+
+                filas_otros = [
+                    gp for idx_gp, gp in enumerate(gastos_proyectados)
+                    if idx_gp not in indices_asignados
+                ]
+                if filas_otros:
+                    pd.DataFrame(filas_otros)[cols_export_gastos].to_excel(
                         writer,
-                        sheet_name=nombre_hoja_excel(t["nombre"], hojas_usadas),
+                        sheet_name=nombre_hoja_excel("Efectivo_y_Otros", hojas_usadas),
                         index=False,
                     )
 
-            filas_otros = [
-                gp for idx_gp, gp in enumerate(gastos_proyectados)
-                if idx_gp not in indices_asignados
-            ]
-            if filas_otros:
-                pd.DataFrame(filas_otros)[cols_export_gastos].to_excel(
-                    writer,
-                    sheet_name=nombre_hoja_excel("Efectivo_y_Otros", hojas_usadas),
-                    index=False,
+            if not df_ingresos.empty:
+                df_ingresos.to_excel(
+                    writer, sheet_name=nombre_hoja_excel("Ingresos_Mes", hojas_usadas), index=False
                 )
 
-        if not df_ingresos.empty:
-            df_ingresos.to_excel(
-                writer, sheet_name=nombre_hoja_excel("Ingresos_Mes", hojas_usadas), index=False
-            )
+            if st.session_state["prestamos"]:
+                pd.DataFrame(st.session_state["prestamos"]).to_excel(
+                    writer, sheet_name=nombre_hoja_excel("Prestamos", hojas_usadas), index=False
+                )
 
-        if st.session_state["prestamos"]:
-            pd.DataFrame(st.session_state["prestamos"]).to_excel(
-                writer, sheet_name=nombre_hoja_excel("Prestamos", hojas_usadas), index=False
-            )
+        st.download_button(
+            label="Descargar Reporte Excel (.xlsx)",
+            data=buf_xlsx.getvalue(),
+            file_name=f"FinanzaPro_{mes_nombre.lower()}_{anio_sel}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            use_container_width=True,
+        )
 
-    st.download_button(
-        label="Descargar Reporte Excel (.xlsx)",
-        data=buf_xlsx.getvalue(),
-        file_name=f"FinanzaPro_{mes_nombre.lower()}_{anio_sel}.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        use_container_width=True,
-    )
+    with ex2:
+        pdf_bytes = generar_pdf_reporte(
+            usuario=st.session_state["usuario"],
+            mes_nombre=mes_nombre,
+            anio_sel=int(anio_sel),
+            total_ingresos_mes=total_ingresos_mes,
+            total_gastos_mes=total_gastos_mes,
+            balance_neto=balance_neto,
+            limite_gasto_mensual=limite_gasto_mensual,
+            disponible_mes=disponible_mes,
+            ahorro_proyectado_mes=ahorro_proyectado_mes,
+            total_iva_mes=total_iva_mes,
+            total_solca_mes=total_solca_mes,
+            tarjetas_detalle=tarjetas_detalle,
+            gastos_proyectados=gastos_proyectados,
+            prestamos_lista=st.session_state["prestamos"],
+        )
+        st.download_button(
+            label="Descargar Reporte PDF (.pdf)",
+            data=pdf_bytes,
+            file_name=f"FinanzaPro_{mes_nombre.lower()}_{anio_sel}.pdf",
+            mime="application/pdf",
+            use_container_width=True,
+        )
 
-with ex2:
-    pdf_bytes = generar_pdf_reporte(
-        usuario=st.session_state["usuario"],
-        mes_nombre=mes_nombre,
-        anio_sel=int(anio_sel),
-        total_ingresos_mes=total_ingresos_mes,
-        total_gastos_mes=total_gastos_mes,
-        balance_neto=balance_neto,
-        limite_gasto_mensual=limite_gasto_mensual,
-        disponible_mes=disponible_mes,
-        ahorro_proyectado_mes=ahorro_proyectado_mes,
-        total_iva_mes=total_iva_mes,
-        total_solca_mes=total_solca_mes,
-        tarjetas_detalle=tarjetas_detalle,
-        gastos_proyectados=gastos_proyectados,
-        prestamos_lista=st.session_state["prestamos"],
-    )
-    st.download_button(
-        label="Descargar Reporte PDF (.pdf)",
-        data=pdf_bytes,
-        file_name=f"FinanzaPro_{mes_nombre.lower()}_{anio_sel}.pdf",
-        mime="application/pdf",
-        use_container_width=True,
-    )
-
-# Script para deslizamiento suave y animación hacia arriba al cambiar de pestaña o entrar a la sección
+# Script para deslizamiento suave y animación hacia arriba al cambiar de pestaña
 components.html(
     """
     <script>
@@ -2805,28 +2817,12 @@ components.html(
                                     p.style.animation = "none";
                                     void p.offsetWidth;
                                     p.style.animation = "slideUpPanel 0.42s cubic-bezier(0.22, 1, 0.36, 1) both";
-                                    p.scrollIntoView({ behavior: "smooth", block: "nearest" });
                                 }
                             });
                         }, 40);
                     });
                 }
             });
-
-            const secEditar = doc.getElementById("seccion-editar-exportar");
-            if (secEditar && !secEditar.dataset.fpObserved) {
-                secEditar.dataset.fpObserved = "1";
-                const obs = new IntersectionObserver((entries) => {
-                    entries.forEach((entry) => {
-                        if (entry.isIntersecting) {
-                            secEditar.style.animation = "none";
-                            void secEditar.offsetWidth;
-                            secEditar.style.animation = "slideUpPanel 0.45s cubic-bezier(0.22, 1, 0.36, 1) both";
-                        }
-                    });
-                }, { threshold: 0.15 });
-                obs.observe(secEditar);
-            }
         }
 
         animarPaneles();
