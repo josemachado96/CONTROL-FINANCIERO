@@ -151,6 +151,19 @@ def cargar_fondo_inicio_uri() -> str:
     return ""
 
 
+def extraer_iva_gasto(g: dict) -> float:
+    """Lee el valor de IVA de forma compatible con registros nuevos y antiguos."""
+    if "IVA" in g:
+        return float(g.get("IVA", 0.0))
+    for k, v in g.items():
+        if str(k).startswith("IVA"):
+            try:
+                return float(v)
+            except Exception:
+                return 0.0
+    return 0.0
+
+
 # ---------------------------------------------------------
 # SEGURIDAD DE CONTRASEÑAS Y CONEXIÓN A CLOUD FIRESTORE
 # ---------------------------------------------------------
@@ -261,6 +274,9 @@ def cargar_datos_usuario(correo: str, nombre_defecto: str = "Usuario") -> dict:
         "usuario": nombre_defecto,
         "ingreso_base": 300.0,
         "porcentaje_gasto": 80.0,
+        "modo_ahorro": "Porcentaje (%)",
+        "ahorro_fijo_mensual": 60.0,
+        "iva_pct": 15.0,
         "extras_al_ahorro": True,
         "zona_horaria": ZONA_DEFECTO,
         "tarjetas": tarjetas_por_defecto(),
@@ -277,6 +293,9 @@ def cargar_datos_usuario(correo: str, nombre_defecto: str = "Usuario") -> dict:
                 base["usuario"] = str(data.get("usuario", nombre_defecto))
                 base["ingreso_base"] = float(data.get("ingreso_base", 300.0))
                 base["porcentaje_gasto"] = float(data.get("porcentaje_gasto", 80.0))
+                base["modo_ahorro"] = str(data.get("modo_ahorro", "Porcentaje (%)"))
+                base["ahorro_fijo_mensual"] = float(data.get("ahorro_fijo_mensual", 60.0))
+                base["iva_pct"] = float(data.get("iva_pct", 15.0))
                 base["extras_al_ahorro"] = bool(data.get("extras_al_ahorro", True))
                 base["zona_horaria"] = str(data.get("zona_horaria", ZONA_DEFECTO))
                 tarjetas_guardadas = data.get("tarjetas")
@@ -298,6 +317,9 @@ def cargar_datos_usuario(correo: str, nombre_defecto: str = "Usuario") -> dict:
                 base["usuario"] = str(data.get("usuario", nombre_defecto))
                 base["ingreso_base"] = float(data.get("ingreso_base", 300.0))
                 base["porcentaje_gasto"] = float(data.get("porcentaje_gasto", 80.0))
+                base["modo_ahorro"] = str(data.get("modo_ahorro", "Porcentaje (%)"))
+                base["ahorro_fijo_mensual"] = float(data.get("ahorro_fijo_mensual", 60.0))
+                base["iva_pct"] = float(data.get("iva_pct", 15.0))
                 base["extras_al_ahorro"] = bool(data.get("extras_al_ahorro", True))
                 base["zona_horaria"] = str(data.get("zona_horaria", ZONA_DEFECTO))
                 tarjetas_guardadas = data.get("tarjetas")
@@ -320,6 +342,9 @@ def guardar_datos():
         "usuario": st.session_state["usuario"],
         "ingreso_base": st.session_state["ingreso_base"],
         "porcentaje_gasto": st.session_state["porcentaje_gasto"],
+        "modo_ahorro": st.session_state.get("modo_ahorro", "Porcentaje (%)"),
+        "ahorro_fijo_mensual": float(st.session_state.get("ahorro_fijo_mensual", 60.0)),
+        "iva_pct": float(st.session_state.get("iva_pct", 15.0)),
         "extras_al_ahorro": st.session_state["extras_al_ahorro"],
         "zona_horaria": st.session_state.get("zona_horaria", ZONA_DEFECTO),
         "tarjetas": st.session_state["tarjetas"],
@@ -616,6 +641,9 @@ if not st.session_state["autenticado"]:
                     st.session_state["usuario"] = datos_u["usuario"]
                     st.session_state["ingreso_base"] = datos_u["ingreso_base"]
                     st.session_state["porcentaje_gasto"] = datos_u["porcentaje_gasto"]
+                    st.session_state["modo_ahorro"] = datos_u["modo_ahorro"]
+                    st.session_state["ahorro_fijo_mensual"] = datos_u["ahorro_fijo_mensual"]
+                    st.session_state["iva_pct"] = datos_u["iva_pct"]
                     st.session_state["extras_al_ahorro"] = datos_u["extras_al_ahorro"]
                     st.session_state["zona_horaria"] = datos_u["zona_horaria"]
                     st.session_state["tarjetas"] = datos_u["tarjetas"]
@@ -649,6 +677,9 @@ if not st.session_state["autenticado"]:
                     st.session_state["usuario"] = reg_nombre.strip()
                     st.session_state["ingreso_base"] = 300.0
                     st.session_state["porcentaje_gasto"] = 80.0
+                    st.session_state["modo_ahorro"] = "Porcentaje (%)"
+                    st.session_state["ahorro_fijo_mensual"] = 60.0
+                    st.session_state["iva_pct"] = 15.0
                     st.session_state["extras_al_ahorro"] = True
                     st.session_state["zona_horaria"] = ZONA_DEFECTO
                     st.session_state["tarjetas"] = tarjetas_por_defecto()
@@ -748,6 +779,7 @@ def _respuesta_local_respaldo(pregunta: str, contexto: dict) -> str:
     ahorro = contexto["ahorro_proyectado_mes"]
     iva = contexto["total_iva_mes"]
     solca = contexto["total_solca_mes"]
+    iva_pct = contexto["iva_pct"]
 
     if "prestamo" in p or "debo" in p or "deben" in p:
         return (
@@ -767,7 +799,7 @@ def _respuesta_local_respaldo(pregunta: str, contexto: dict) -> str:
         )
     if "iva" in p or "solca" in p:
         return (
-            f"¡Miau! En {mes} llevas ${iva:,.2f} acumulados en IVA (15%) y "
+            f"¡Miau! En {mes} llevas ${iva:,.2f} acumulados en IVA ({iva_pct:g}%) y "
             f"${solca:,.2f} en SOLCA (0.5%) dentro de tus ${gastos:,.2f} de gastos."
         )
     if "ahorr" in p or "extra" in p:
@@ -816,7 +848,7 @@ def responder_consulta_capu(pregunta: str, contexto: dict):
         f"- Disponible del cupo mensual: ${contexto['disponible_mes']:,.2f}\n"
         f"- Balance neto (Ingresos - Gastos): ${contexto['balance_neto']:,.2f}\n"
         f"- Meta de ahorro proyectada: ${contexto['ahorro_proyectado_mes']:,.2f}\n"
-        f"- IVA (15%) acumulado: ${contexto['total_iva_mes']:,.2f}\n"
+        f"- IVA ({contexto['iva_pct']:g}%) acumulado: ${contexto['total_iva_mes']:,.2f}\n"
         f"- SOLCA (0.5%) acumulado: ${contexto['total_solca_mes']:,.2f}\n"
         f"- Préstamos pendientes por cobrar (que presté): ${contexto['prestamos_por_cobrar']:,.2f}\n"
         f"- Préstamos pendientes por pagar (que recibí): ${contexto['prestamos_por_pagar']:,.2f}\n"
@@ -868,9 +900,10 @@ def responder_consulta_capu(pregunta: str, contexto: dict):
         return texto_fb, gesto_fb
 
 
-def interpretar_dictado_gasto(frase: str, tarjetas_lista: list, meses_lista: list) -> dict:
+def interpretar_dictado_gasto(frase: str, tarjetas_lista: list, meses_lista: list, iva_pct: float) -> dict:
     texto = (frase or "").strip()
     norm = normalizar_texto(texto)
+    etq_sumar_iva = f"Sumar IVA ({iva_pct:g}%)"
 
     montos = re.findall(r"\d+(?:[.,]\d{1,2})?", texto.replace("$", ""))
     monto_val = 0.0
@@ -897,7 +930,7 @@ def interpretar_dictado_gasto(frase: str, tarjetas_lista: list, meses_lista: lis
 
     iva_sugerido = "Sin IVA / Exento"
     if "iva" in norm:
-        iva_sugerido = "Ya incluye IVA" if "con iva" in norm or "incluye iva" in norm else "Sumar IVA (15%)"
+        iva_sugerido = "Ya incluye IVA" if "con iva" in norm or "incluye iva" in norm else etq_sumar_iva
 
     concepto_limpio = re.sub(
         r"\b(capu|capuchino|hoy|hice|una|compra|gaste|pague|en|por|de|a|meses|cuotas|diferido|con|la|tarjeta|dolares|usd|iva|incluye|mas|sin)\b",
@@ -917,7 +950,7 @@ def interpretar_dictado_gasto(frase: str, tarjetas_lista: list, meses_lista: lis
             "Desglosa el texto para rellenar el formulario de gastos y devuelve ÚNICAMENTE JSON válido con estas claves:\n"
             '{"concepto": "texto limpio del lugar o producto", "monto": 0.0, "cuotas": 1, '
             '"es_recurrente": false, "tarjeta_o_medio": "nombre exacto de tarjeta o Efectivo", '
-            '"iva": "Sin IVA / Exento | Ya incluye IVA | Sumar IVA (15%)"}'
+            f'"iva": "Sin IVA / Exento | Ya incluye IVA | {etq_sumar_iva}"}}'
         )
         try:
             client = genai.Client(api_key=api_key)
@@ -944,7 +977,7 @@ def interpretar_dictado_gasto(frase: str, tarjetas_lista: list, meses_lista: lis
             if bool(parsed.get("es_recurrente", False)):
                 medio_elegido = "Pago Recurrente Mensual"
             iva_gem = str(parsed.get("iva", "")).strip()
-            if iva_gem in ("Sin IVA / Exento", "Ya incluye IVA", "Sumar IVA (15%)"):
+            if iva_gem in ("Sin IVA / Exento", "Ya incluye IVA", etq_sumar_iva):
                 iva_sugerido = iva_gem
         except Exception:
             pass
@@ -1164,7 +1197,7 @@ def mostrar_capu_burbuja(mensaje: str, gesto: str = "caminando"):
 
 
 # ---------------------------------------------------------
-# GENERADOR DE REPORTE PDF ACTUALIZADO (CON TARJETAS Y PRÉSTAMOS)
+# GENERADOR DE REPORTE PDF ACTUALIZADO (CON IVA CONFIGURABLE)
 # ---------------------------------------------------------
 def generar_pdf_reporte(
     usuario: str,
@@ -1178,6 +1211,7 @@ def generar_pdf_reporte(
     ahorro_proyectado_mes: float,
     total_iva_mes: float,
     total_solca_mes: float,
+    iva_pct: float,
     tarjetas_detalle: list,
     gastos_proyectados: list,
     prestamos_lista: list,
@@ -1185,6 +1219,7 @@ def generar_pdf_reporte(
     buf_pdf = io.BytesIO()
     pdf = canvas.Canvas(buf_pdf, pagesize=letter)
     ancho, alto = letter
+    etq_iva = f"IVA ({iva_pct:g}%)"
 
     def dibujar_encabezado(pagina_num: int):
         pdf.setFillColor(colors.HexColor("#0d1c32"))
@@ -1219,7 +1254,7 @@ def generar_pdf_reporte(
         54,
         y - 44,
         f"Cupo Mensual: ${limite_gasto_mensual:,.2f}   |   Disponible: ${disponible_mes:,.2f}   |   "
-        f"Ahorro Meta: ${ahorro_proyectado_mes:,.2f}   |   IVA: ${total_iva_mes:,.2f}   |   SOLCA: ${total_solca_mes:,.2f}",
+        f"Ahorro Meta: ${ahorro_proyectado_mes:,.2f}   |   {etq_iva}: ${total_iva_mes:,.2f}   |   SOLCA: ${total_solca_mes:,.2f}",
     )
     y -= 76
 
@@ -1280,7 +1315,7 @@ def generar_pdf_reporte(
             conc = limpiar_texto_pdf(gp.get("Concepto", ""))[:28]
             med = limpiar_texto_pdf(gp.get("Medio de Pago", ""))[:24]
             cuo = limpiar_texto_pdf(gp.get("Cuota Progreso", ""))[:15]
-            imp = float(gp.get("IVA (15%)", 0.0)) + float(gp.get("SOLCA (0.5%)", 0.0))
+            imp = float(gp.get("IVA", gp.get("IVA (15%)", 0.0))) + float(gp.get("SOLCA (0.5%)", 0.0))
             pag = float(gp.get("Monto a Pagar", 0.0))
 
             pdf.drawString(48, y, conc)
@@ -1365,6 +1400,9 @@ if "datos_cargados" not in st.session_state:
     st.session_state["usuario"] = datos_ini["usuario"]
     st.session_state["ingreso_base"] = datos_ini["ingreso_base"]
     st.session_state["porcentaje_gasto"] = datos_ini["porcentaje_gasto"]
+    st.session_state["modo_ahorro"] = datos_ini["modo_ahorro"]
+    st.session_state["ahorro_fijo_mensual"] = datos_ini["ahorro_fijo_mensual"]
+    st.session_state["iva_pct"] = datos_ini["iva_pct"]
     st.session_state["extras_al_ahorro"] = datos_ini["extras_al_ahorro"]
     st.session_state["zona_horaria"] = datos_ini["zona_horaria"]
     st.session_state["tarjetas"] = datos_ini["tarjetas"]
@@ -1373,10 +1411,11 @@ if "datos_cargados" not in st.session_state:
     st.session_state["prestamos"] = datos_ini["prestamos"]
     st.session_state["datos_cargados"] = True
 
-if "prestamos" not in st.session_state:
-    st.session_state["prestamos"] = []
-
 for k, v in {
+    "prestamos": [],
+    "modo_ahorro": "Porcentaje (%)",
+    "ahorro_fijo_mensual": 60.0,
+    "iva_pct": 15.0,
     "consulta_capu": "",
     "respuesta_capu": "",
     "gesto_gemini": "",
@@ -1605,7 +1644,7 @@ st.markdown(
     }
 
     /* =========================================================
-       NUEVO DISEÑO MODERNO DE PESTAÑAS (ESTILO PÍLDORA NÍTIDO)
+       DISEÑO MODERNO DE PESTAÑAS (ESTILO PÍLDORA NÍTIDO)
        ========================================================= */
     div[data-testid="stTabs"] {
         background: #ffffff !important;
@@ -1669,7 +1708,6 @@ st.markdown(
         font-weight: 700 !important;
     }
 
-    /* Ocultar la línea inferior roja nativa de Streamlit */
     div[data-testid="stTabs"] div[data-baseweb="tab-highlight"],
     div[data-testid="stTabs"] div[data-baseweb="tab-border"] {
         display: none !important;
@@ -1680,7 +1718,6 @@ st.markdown(
         animation: slideUpPanel 0.42s cubic-bezier(0.22, 1, 0.36, 1) both !important;
     }
 
-    /* Sub-pestañas internas dentro de la Pestaña 2 */
     div[data-testid="stTabs"] div[data-testid="stTabs"] {
         background: #f8fafc !important;
         border: 1px solid #e2e8f0 !important;
@@ -1797,13 +1834,57 @@ ingreso_base = st.sidebar.number_input(
     value=float(st.session_state["ingreso_base"]),
     step=10.0,
 )
-porcentaje_gasto = st.sidebar.slider(
-    "% Límite de gasto del ingreso base:",
-    min_value=10,
-    max_value=100,
-    value=int(st.session_state["porcentaje_gasto"]),
-    step=5,
+
+# --- CONFIGURACIÓN DE IVA PERSONALIZABLE ---
+iva_pct = st.sidebar.number_input(
+    "Tarifa de IVA (%):",
+    min_value=0.0,
+    max_value=50.0,
+    value=float(st.session_state.get("iva_pct", 15.0)),
+    step=0.5,
+    help="Ejemplo: Ecuador 15%, España 21% o 22%, México 16%, etc.",
 )
+tasa_iva = iva_pct / 100.0
+etq_iva_col = f"IVA ({iva_pct:g}%)"
+
+# --- CONFIGURACIÓN DE AHORRO MENSUAL PERSONALIZABLE ---
+opciones_modo_ahorro = ["Monto fijo ($)", "Porcentaje (%)"]
+modo_ahorro_actual = st.session_state.get("modo_ahorro", "Porcentaje (%)")
+idx_modo_ahorro = opciones_modo_ahorro.index(modo_ahorro_actual) if modo_ahorro_actual in opciones_modo_ahorro else 1
+
+modo_ahorro = st.sidebar.radio(
+    "Definir ahorro mensual por:",
+    opciones_modo_ahorro,
+    index=idx_modo_ahorro,
+)
+
+if modo_ahorro == "Monto fijo ($)":
+    ahorro_fijo_in = st.sidebar.number_input(
+        "¿Cuánto deseas ahorrar al mes? ($):",
+        min_value=0.0,
+        max_value=max(0.0, float(ingreso_base)),
+        value=min(float(st.session_state.get("ahorro_fijo_mensual", 60.0)), max(0.0, float(ingreso_base))),
+        step=10.0,
+    )
+    porcentaje_gasto = (
+        round(((ingreso_base - ahorro_fijo_in) / ingreso_base) * 100.0, 2)
+        if ingreso_base > 0
+        else 0.0
+    )
+    ahorro_base_mensual = ahorro_fijo_in
+    limite_gasto_mensual = max(0.0, ingreso_base - ahorro_base_mensual)
+else:
+    porcentaje_gasto = st.sidebar.slider(
+        "% Límite de gasto del ingreso base:",
+        min_value=10,
+        max_value=100,
+        value=int(max(10, min(100, round(float(st.session_state.get("porcentaje_gasto", 80.0)))))),
+        step=5,
+    )
+    limite_gasto_mensual = ingreso_base * (porcentaje_gasto / 100.0)
+    ahorro_base_mensual = ingreso_base - limite_gasto_mensual
+    ahorro_fijo_in = ahorro_base_mensual
+
 extras_al_ahorro = st.sidebar.checkbox(
     "Enviar 100% de ingresos extras al ahorro",
     value=bool(st.session_state["extras_al_ahorro"]),
@@ -1813,19 +1894,24 @@ if (
     usuario_in != st.session_state["usuario"]
     or ingreso_base != st.session_state["ingreso_base"]
     or porcentaje_gasto != st.session_state["porcentaje_gasto"]
+    or modo_ahorro != st.session_state.get("modo_ahorro")
+    or ahorro_fijo_in != st.session_state.get("ahorro_fijo_mensual")
+    or iva_pct != st.session_state.get("iva_pct")
     or extras_al_ahorro != st.session_state["extras_al_ahorro"]
 ):
     st.session_state["usuario"] = usuario_in.strip() or "Usuario"
     st.session_state["ingreso_base"] = ingreso_base
     st.session_state["porcentaje_gasto"] = porcentaje_gasto
+    st.session_state["modo_ahorro"] = modo_ahorro
+    st.session_state["ahorro_fijo_mensual"] = ahorro_fijo_in
+    st.session_state["iva_pct"] = iva_pct
     st.session_state["extras_al_ahorro"] = extras_al_ahorro
     guardar_datos()
 
-limite_gasto_mensual = ingreso_base * (porcentaje_gasto / 100.0)
 limite_gasto_quincenal = limite_gasto_mensual / 2.0
-ahorro_base_mensual = ingreso_base - limite_gasto_mensual
 
 st.sidebar.markdown("---")
+st.sidebar.caption(f"IVA activo: **{iva_pct:g}%**")
 st.sidebar.caption(f"Tope gasto mensual: **${limite_gasto_mensual:,.2f}**")
 st.sidebar.caption(f"Tope gasto quincenal: **${limite_gasto_quincenal:,.2f}**")
 st.sidebar.caption(f"Ahorro base mensual: **${ahorro_base_mensual:,.2f}**")
@@ -1837,6 +1923,9 @@ json_backup = json.dumps(
         "usuario": st.session_state["usuario"],
         "ingreso_base": st.session_state["ingreso_base"],
         "porcentaje_gasto": st.session_state["porcentaje_gasto"],
+        "modo_ahorro": st.session_state["modo_ahorro"],
+        "ahorro_fijo_mensual": st.session_state["ahorro_fijo_mensual"],
+        "iva_pct": st.session_state["iva_pct"],
         "extras_al_ahorro": st.session_state["extras_al_ahorro"],
         "zona_horaria": st.session_state.get("zona_horaria", ZONA_DEFECTO),
         "tarjetas": st.session_state["tarjetas"],
@@ -1861,6 +1950,9 @@ if archivo_subido is not None:
         st.session_state["usuario"] = datos_rest.get("usuario", st.session_state["usuario"])
         st.session_state["ingreso_base"] = float(datos_rest.get("ingreso_base", 300.0))
         st.session_state["porcentaje_gasto"] = float(datos_rest.get("porcentaje_gasto", 80.0))
+        st.session_state["modo_ahorro"] = str(datos_rest.get("modo_ahorro", "Porcentaje (%)"))
+        st.session_state["ahorro_fijo_mensual"] = float(datos_rest.get("ahorro_fijo_mensual", 60.0))
+        st.session_state["iva_pct"] = float(datos_rest.get("iva_pct", 15.0))
         st.session_state["extras_al_ahorro"] = bool(datos_rest.get("extras_al_ahorro", True))
         if datos_rest.get("zona_horaria") in ZONAS_HORARIAS_DISPONIBLES:
             st.session_state["zona_horaria"] = datos_rest["zona_horaria"]
@@ -1919,7 +2011,7 @@ for g in st.session_state["gastos"]:
 
     if aplica:
         cuota_pagar = float(g.get("Cuota a Pagar", 0.0))
-        iva_item = float(g.get("IVA (15%)", 0.0))
+        iva_item = extraer_iva_gasto(g)
         solca_item = float(g.get("SOLCA (0.5%)", 0.0))
 
         if not g.get("Recurrente") and int(g.get("Cuotas Totales", 1)) > 1:
@@ -1938,7 +2030,8 @@ for g in st.session_state["gastos"]:
                 "Cuota Actual": cuota_vis,
                 "Cuotas Totales": int(g.get("Cuotas Totales", 1)),
                 "Subtotal": float(g.get("Subtotal", 0.0)),
-                "IVA (15%)": iva_mes_item,
+                "IVA": iva_mes_item,
+                etq_iva_col: iva_mes_item,
                 "SOLCA (0.5%)": solca_mes_item,
                 "Monto a Pagar": round(cuota_pagar, 2),
                 "Cuota a Pagar": round(cuota_pagar, 2),
@@ -2039,6 +2132,7 @@ contexto_mes = {
     "extras_mes": extras_mes,
     "total_iva_mes": total_iva_mes,
     "total_solca_mes": total_solca_mes,
+    "iva_pct": iva_pct,
     "prestamos_por_cobrar": prestamos_por_cobrar,
     "prestamos_por_pagar": prestamos_por_pagar,
     "tarjetas_detalle": tarjetas_detalle,
@@ -2140,7 +2234,7 @@ with tab_resumen:
     with k2:
         st.metric("Meta de Ahorro", f"${ahorro_proyectado_mes:,.2f}", f"Extras: ${extras_mes:,.2f}")
     with k3:
-        st.metric("IVA (15%) del Mes", f"${total_iva_mes:,.2f}", f"SOLCA: ${total_solca_mes:,.2f}")
+        st.metric(f"{etq_iva_col} del Mes", f"${total_iva_mes:,.2f}", f"SOLCA: ${total_solca_mes:,.2f}")
     with k4:
         st.metric(
             "Préstamos Pendientes",
@@ -2173,7 +2267,6 @@ with tab_resumen:
             fondo_capu_b64=fondo_b64_dash,
         )
 
-        # Alinear las tarjetas de crédito una al lado de la otra con su tamaño compacto original
         ajuste_tarjetas_inline = """
         <style>
         .fp-tarjetas-fila {
@@ -2268,6 +2361,9 @@ with tab_gestion:
             st.session_state["g_monto"] = 0.0
             st.session_state["g_ctot"] = 1
 
+        etq_sumar_iva = f"Sumar IVA ({iva_pct:g}%)"
+        opciones_iva = ["Sin IVA / Exento", "Ya incluye IVA", etq_sumar_iva]
+
         st.markdown("**Desglose inteligente con IA para rellenar los campos**")
 
         frase_voz = st.text_input(
@@ -2277,7 +2373,7 @@ with tab_gestion:
         )
         if st.button("Desglosar con IA y rellenar campos", key="btn_interpretar_voz"):
             if frase_voz.strip():
-                b_txt = interpretar_dictado_gasto(frase_voz, st.session_state["tarjetas"], meses)
+                b_txt = interpretar_dictado_gasto(frase_voz, st.session_state["tarjetas"], meses, iva_pct)
                 st.session_state["borrador_voz"] = b_txt
                 st.session_state["g_concepto"] = b_txt["concepto"]
                 st.session_state["g_monto"] = float(b_txt["monto"])
@@ -2329,6 +2425,8 @@ with tab_gestion:
             st.session_state["g_monto"] = float(sug_monto) if encontrado else 0.0
         if "g_medio" not in st.session_state or st.session_state["g_medio"] not in medios_opciones:
             st.session_state["g_medio"] = sug_medio if sug_medio in medios_opciones else medios_opciones[0]
+        if "g_iva" not in st.session_state or st.session_state["g_iva"] not in opciones_iva:
+            st.session_state["g_iva"] = "Sin IVA / Exento"
 
         c1, c2, c3 = st.columns(3)
         with c1:
@@ -2382,8 +2480,8 @@ with tab_gestion:
 
         with c3:
             modo_iva = st.radio(
-                "IVA (15%):",
-                ["Sin IVA / Exento", "Ya incluye IVA", "Sumar IVA (15%)"],
+                f"{etq_iva_col}:",
+                opciones_iva,
                 key="g_iva",
             )
             aplica_solca = False
@@ -2395,12 +2493,12 @@ with tab_gestion:
             if not concepto.strip() or monto_base <= 0:
                 st.error("Ingresa un concepto y un monto mayor a $0.00.")
             else:
-                if modo_iva == "Sumar IVA (15%)":
+                if modo_iva == etq_sumar_iva:
                     subtotal = monto_base
-                    iva = subtotal * 0.15
+                    iva = subtotal * tasa_iva
                     total_con_iva = subtotal + iva
                 elif modo_iva == "Ya incluye IVA":
-                    subtotal = monto_base / 1.15
+                    subtotal = monto_base / (1.0 + tasa_iva)
                     iva = monto_base - subtotal
                     total_con_iva = monto_base
                 else:
@@ -2434,7 +2532,8 @@ with tab_gestion:
                     "Cuotas Totales": int(cuotas_totales),
                     "Monto Base": round(float(monto_base), 2),
                     "Subtotal": round(float(subtotal), 2),
-                    "IVA (15%)": round(float(iva), 2),
+                    "IVA": round(float(iva), 2),
+                    "IVA_PCT": float(iva_pct),
                     "SOLCA (0.5%)": round(float(solca), 2),
                     "Cuota a Pagar": round(float(cuota_a_pagar), 2),
                 }
@@ -2772,7 +2871,7 @@ with tab_registros:
 
     cols_export_gastos = [
         "Concepto", "Medio de Pago", "Cuota Progreso",
-        "Subtotal", "IVA (15%)", "SOLCA (0.5%)", "Monto a Pagar",
+        "Subtotal", etq_iva_col, "SOLCA (0.5%)", "Monto a Pagar",
     ]
 
     with ex1:
@@ -2791,7 +2890,7 @@ with tab_registros:
                         "Limite_Gasto": round(limite_gasto_mensual, 2),
                         "Disponible_Cupo": round(disponible_mes, 2),
                         "Ahorro_Proyectado": round(ahorro_proyectado_mes, 2),
-                        "IVA_15": round(total_iva_mes, 2),
+                        f"IVA_{iva_pct:g}": round(total_iva_mes, 2),
                         "SOLCA_05": round(total_solca_mes, 2),
                         "Prestamos_Por_Cobrar": round(prestamos_por_cobrar, 2),
                         "Prestamos_Por_Pagar": round(prestamos_por_pagar, 2),
@@ -2870,6 +2969,7 @@ with tab_registros:
             ahorro_proyectado_mes=ahorro_proyectado_mes,
             total_iva_mes=total_iva_mes,
             total_solca_mes=total_solca_mes,
+            iva_pct=iva_pct,
             tarjetas_detalle=tarjetas_detalle,
             gastos_proyectados=gastos_proyectados,
             prestamos_lista=st.session_state["prestamos"],
