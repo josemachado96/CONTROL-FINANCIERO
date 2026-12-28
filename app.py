@@ -7,7 +7,7 @@ import os
 import re
 import secrets
 import unicodedata
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from jinja2 import Template
@@ -111,12 +111,14 @@ def tarjetas_por_defecto():
             "dia_corte": 19,
             "dia_pago": 10,
             "maximo_pagar": 500.0,
+            "dias_aviso": 4,
         },
         {
             "nombre": "Pacificard",
             "dia_corte": 24,
             "dia_pago": 15,
             "maximo_pagar": 400.0,
+            "dias_aviso": 5,
         },
     ]
 
@@ -992,21 +994,54 @@ def interpretar_dictado_gasto(frase: str, tarjetas_lista: list, meses_lista: lis
     }
 
 
-def calcular_avisos_y_cuotas_finales(gastos_lista: list, tarjetas_lista: list, meses_lista: list, hoy: date):
-    avisos_5_dias = []
+def calcular_avisos_y_cuotas_finales(
+    gastos_lista: list,
+    tarjetas_lista: list,
+    prestamos_lista: list,
+    meses_lista: list,
+    hoy: date,
+):
+    avisos = []
+
+    # 1. Avisos individuales por tarjeta (corte y límite de pago)
     for t in tarjetas_lista:
         nombre_t = t.get("nombre", "Tarjeta")
         dia_corte = int(t.get("dia_corte", 19))
         dia_pago = int(t.get("dia_pago", 10))
+        dias_aviso = int(t.get("dias_aviso", 4))
+
         dif_corte = (dia_corte - hoy.day + 31) % 31
         dif_pago = (dia_pago - hoy.day + 31) % 31
 
-        if 0 <= dif_corte <= 5:
+        if 0 <= dif_corte <= dias_aviso:
             etq = "hoy" if dif_corte == 0 else f"en {dif_corte} día(s)"
-            avisos_5_dias.append(f"Corte de **{nombre_t}** {etq} (día {dia_corte}).")
-        if 0 <= dif_pago <= 5:
+            avisos.append(
+                f"El día {dia_corte} es el corte de tu tarjeta **{nombre_t}** ({etq})."
+            )
+        if 0 <= dif_pago <= dias_aviso:
             etq = "hoy" if dif_pago == 0 else f"en {dif_pago} día(s)"
-            avisos_5_dias.append(f"Límite de pago de **{nombre_t}** {etq} (día {dia_pago}).")
+            avisos.append(
+                f"El día {dia_pago} es el límite de pago de **{nombre_t}** ({etq})."
+            )
+
+    # 2. Avisos individuales por préstamo pendiente
+    for pr in prestamos_lista:
+        pend = max(0.0, float(pr.get("Monto_Total", 0.0)) - float(pr.get("Monto_Pagado", 0.0)))
+        if pr.get("Pagado") or pend <= 0.009:
+            continue
+        fecha_p_str = pr.get("Fecha", "")
+        dias_aviso_p = int(pr.get("Dias_Aviso", 4))
+        if fecha_p_str:
+            try:
+                f_p = datetime.strptime(fecha_p_str, "%Y-%m-%d").date()
+                dif_p = (f_p - hoy).days
+                if 0 <= dif_p <= dias_aviso_p:
+                    etq = "hoy" if dif_p == 0 else f"en {dif_p} día(s)"
+                    avisos.append(
+                        f"Préstamo (**{pr.get('Persona', '')}**): vence {etq} ({fecha_p_str}) — pendiente **${pend:,.2f}**."
+                    )
+            except Exception:
+                pass
 
     resumen_cuotas = []
     for g in gastos_lista:
@@ -1028,7 +1063,88 @@ def calcular_avisos_y_cuotas_finales(gastos_lista: list, tarjetas_lista: list, m
                 f"**{g.get('Concepto', 'Gasto')}**: cuota {cact}/{ctot} ({restantes} restante(s)){fin_txt}."
             )
 
-    return avisos_5_dias, resumen_cuotas
+    return avisos, resumen_cuotas
+
+
+def generar_archivo_ics_recordatorios(
+    tarjetas_lista: list, prestamos_lista: list, anio: int, mes: int
+) -> bytes:
+    """Genera un archivo .ics con recordatorios individuales de tarjetas y préstamos."""
+    lineas = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//FinanzaPro//Recordatorios//ES",
+        "CALSCALE:GREGORIAN",
+        "METHOD:PUBLISH",
+    ]
+    ahora_utc = datetime.utcnow().strftime("%Y%m%dT%H%M%SZ")
+
+    # Tarjetas
+    for t in tarjetas_lista:
+        nombre_t = str(t.get("nombre", "Tarjeta")).strip()
+        dias_aviso = max(0, int(t.get("dias_aviso", 4)))
+        for tipo, dia_key in [("Corte", "dia_corte"), ("Límite de Pago", "dia_pago")]:
+            dia_cfg = int(t.get(dia_key, 1))
+            try:
+                fecha_ev = date(anio, mes, dia_cfg)
+            except ValueError:
+                sig_anio, sig_mes = sumar_meses(anio, mes, 1)
+                fecha_ev = date(sig_anio, sig_mes, 1) - timedelta(days=1)
+
+            dt_str = fecha_ev.strftime("%Y%m%d")
+            dt_end = (fecha_ev + timedelta(days=1)).strftime("%Y%m%d")
+            uid = f"{nombre_t.replace(' ', '_')}_{tipo.replace(' ', '_')}_{dt_str}@finanzapro"
+
+            lineas.extend([
+                "BEGIN:VEVENT",
+                f"UID:{uid}",
+                f"DTSTAMP:{ahora_utc}",
+                f"DTSTART;VALUE=DATE:{dt_str}",
+                f"DTEND;VALUE=DATE:{dt_end}",
+                f"SUMMARY:FinanzaPro — {tipo}: {nombre_t}",
+                f"DESCRIPTION:El día {dia_cfg} es el {tipo.lower()} de tu tarjeta {nombre_t}.",
+                "BEGIN:VALARM",
+                f"TRIGGER:-P{dias_aviso}D",
+                "ACTION:DISPLAY",
+                f"DESCRIPTION:En {dias_aviso} día(s): {tipo} de {nombre_t}",
+                "END:VALARM",
+                "END:VEVENT",
+            ])
+
+    # Préstamos pendientes
+    for pr in prestamos_lista:
+        pend = max(0.0, float(pr.get("Monto_Total", 0.0)) - float(pr.get("Monto_Pagado", 0.0)))
+        if pr.get("Pagado") or pend <= 0.009:
+            continue
+        fecha_p_str = pr.get("Fecha", "")
+        dias_aviso_p = max(0, int(pr.get("Dias_Aviso", 4)))
+        if fecha_p_str:
+            try:
+                f_p = datetime.strptime(fecha_p_str, "%Y-%m-%d").date()
+                dt_str = f_p.strftime("%Y%m%d")
+                dt_end = (f_p + timedelta(days=1)).strftime("%Y%m%d")
+                pers = str(pr.get("Persona", "Préstamo")).strip()
+                uid = f"prestamo_{pr.get('id', dt_str)}@finanzapro"
+                lineas.extend([
+                    "BEGIN:VEVENT",
+                    f"UID:{uid}",
+                    f"DTSTAMP:{ahora_utc}",
+                    f"DTSTART;VALUE=DATE:{dt_str}",
+                    f"DTEND;VALUE=DATE:{dt_end}",
+                    f"SUMMARY:FinanzaPro — Préstamo: {pers} (${pend:,.2f})",
+                    f"DESCRIPTION:Vencimiento de préstamo ({pr.get('Tipo', '')}) con {pers}. Pendiente: ${pend:,.2f}.",
+                    "BEGIN:VALARM",
+                    f"TRIGGER:-P{dias_aviso_p}D",
+                    "ACTION:DISPLAY",
+                    f"DESCRIPTION:En {dias_aviso_p} día(s) vence préstamo con {pers}",
+                    "END:VALARM",
+                    "END:VEVENT",
+                ])
+            except Exception:
+                pass
+
+    lineas.append("END:VCALENDAR")
+    return "\r\n".join(lineas).encode("utf-8")
 
 
 def mostrar_capu_burbuja(mensaje: str, gesto: str = "caminando"):
@@ -2109,12 +2225,17 @@ for t in st.session_state["tarjetas"]:
             "dia_corte": int(t.get("dia_corte", 19)),
             "dia_pago": int(t.get("dia_pago", 10)),
             "maximo_pagar": round(max_pagar, 2),
+            "dias_aviso": int(t.get("dias_aviso", 4)),
             "consumo_actual": round(consumo_t, 2),
         }
     )
 
 avisos_5d, cuotas_finales_info = calcular_avisos_y_cuotas_finales(
-    gastos_proyectados, st.session_state["tarjetas"], meses, fecha_hoy
+    gastos_proyectados,
+    st.session_state["tarjetas"],
+    st.session_state["prestamos"],
+    meses,
+    fecha_hoy,
 )
 
 contexto_mes = {
@@ -2144,7 +2265,7 @@ contexto_mes = {
 # AVISOS SUPERIORES Y BURBUJA COMPACTA DE CAPU
 # ---------------------------------------------------------
 if avisos_5d:
-    st.warning("**Aviso de vencimientos (próximos 5 días):** " + " | ".join(avisos_5d))
+    st.warning("**Notificaciones de vencimiento:** " + " | ".join(avisos_5d))
 
 if st.session_state["respuesta_capu"]:
     mensaje_burbuja = st.session_state["respuesta_capu"]
@@ -2604,7 +2725,15 @@ with tab_gestion:
                 key="p_monto_pagado",
             )
         with cp3:
-            p_fecha = st.date_input("Fecha del préstamo:", value=fecha_hoy, key="p_fecha")
+            p_fecha = st.date_input("Fecha de pago / vencimiento:", value=fecha_hoy, key="p_fecha")
+            p_dias_aviso = st.number_input(
+                "Avisar (días antes):",
+                min_value=0,
+                max_value=30,
+                value=4,
+                key="p_dias_aviso",
+                help="Ejemplo: si vence el 19 y pones 4, te avisará el 15.",
+            )
             p_pagado_chk = st.checkbox("¿Ya está pagado por completo?", value=False, key="p_pagado_chk")
             p_nota = st.text_input("Nota / Detalle (opcional):", placeholder="Ej. Acordado pagar quincena", key="p_nota")
 
@@ -2623,6 +2752,7 @@ with tab_gestion:
                     "Saldo_Pendiente": round(max(0.0, float(p_monto_tot) - float(abonado_real)), 2),
                     "Pagado": esta_pagado,
                     "Fecha": p_fecha.strftime("%Y-%m-%d"),
+                    "Dias_Aviso": int(p_dias_aviso),
                     "Nota": p_nota.strip(),
                 }
                 st.session_state["prestamos"].append(nuevo_prestamo)
@@ -2647,6 +2777,7 @@ with tab_gestion:
                         "Pendiente ($)": round(m_pen, 2),
                         "Estado": estado_txt,
                         "Fecha": pr.get("Fecha", ""),
+                        "Aviso (días)": int(pr.get("Dias_Aviso", 4)),
                         "Nota": pr.get("Nota", ""),
                     }
                 )
@@ -2706,7 +2837,7 @@ with tab_gestion:
             st.caption("Aún no tienes préstamos registrados.")
 
     with tab_tarjetas:
-        st.markdown("**Tarjetas de Crédito (Nombre, Corte, Pago y Máximo a Pagar)**")
+        st.markdown("**Tarjetas de Crédito (Nombre, Corte, Pago, Máximo y Días de Aviso)**")
         num_t = st.number_input(
             "Cantidad de tarjetas configuradas:",
             min_value=1,
@@ -2720,12 +2851,18 @@ with tab_gestion:
             actual = (
                 st.session_state["tarjetas"][idx]
                 if idx < len(st.session_state["tarjetas"])
-                else {"nombre": f"Tarjeta {idx + 1}", "dia_corte": 19, "dia_pago": 10, "maximo_pagar": 300.0}
+                else {
+                    "nombre": f"Tarjeta {idx + 1}",
+                    "dia_corte": 19,
+                    "dia_pago": 10,
+                    "maximo_pagar": 300.0,
+                    "dias_aviso": 4,
+                }
             )
             st.markdown(f"**Tarjeta #{idx + 1}**")
-            ct1, ct2, ct3, ct4 = st.columns([2, 1, 1, 1.5])
+            ct1, ct2, ct3, ct4, ct5 = st.columns([2, 1, 1, 1.3, 1.2])
             with ct1:
-                t_nom = st.text_input("Nombre de la tarjeta:", value=actual.get("nombre", f"Tarjeta {idx + 1}"), key=f"t_nom_{idx}")
+                t_nom = st.text_input("Nombre:", value=actual.get("nombre", f"Tarjeta {idx + 1}"), key=f"t_nom_{idx}")
             with ct2:
                 t_cor = st.number_input("Día de corte:", min_value=1, max_value=31, value=int(actual.get("dia_corte", 19)), key=f"t_cor_{idx}")
             with ct3:
@@ -2738,20 +2875,46 @@ with tab_gestion:
                     step=10.0,
                     key=f"t_max_{idx}",
                 )
+            with ct5:
+                t_aviso = st.number_input(
+                    "Avisar (días antes):",
+                    min_value=0,
+                    max_value=15,
+                    value=int(actual.get("dias_aviso", 4)),
+                    key=f"t_aviso_{idx}",
+                    help="Ejemplo: si el corte es el 19 y pones 4, te avisará el 15.",
+                )
             nuevas_tarjetas.append(
                 {
                     "nombre": t_nom.strip() or f"Tarjeta {idx + 1}",
                     "dia_corte": int(t_cor),
                     "dia_pago": int(t_pag),
                     "maximo_pagar": round(float(t_max), 2),
+                    "dias_aviso": int(t_aviso),
                 }
             )
 
         if st.button("Guardar Tarjetas", type="primary", key="btn_save_tarjetas", use_container_width=True):
             st.session_state["tarjetas"] = nuevas_tarjetas
             guardar_datos()
-            st.success("Tarjetas actualizadas en FinanzaPro.")
+            st.success("Tarjetas y días de aviso actualizados en FinanzaPro.")
             st.rerun()
+
+        if st.session_state["tarjetas"]:
+            st.markdown("---")
+            ics_bytes = generar_archivo_ics_recordatorios(
+                st.session_state["tarjetas"],
+                st.session_state["prestamos"],
+                int(anio_sel),
+                mes_numero,
+            )
+            st.download_button(
+                label="Descargar Recordatorios para Google / Apple Calendar (.ics)",
+                data=ics_bytes,
+                file_name=f"FinanzaPro_recordatorios_{mes_nombre.lower()}_{anio_sel}.ics",
+                mime="text/calendar",
+                use_container_width=True,
+            )
 
 
 # =========================================================
