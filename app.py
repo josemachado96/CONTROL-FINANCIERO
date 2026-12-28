@@ -1069,7 +1069,12 @@ def calcular_avisos_y_cuotas_finales(
 def generar_archivo_ics_recordatorios(
     tarjetas_lista: list, prestamos_lista: list, anio: int, mes: int
 ) -> bytes:
-    """Genera un archivo .ics con recordatorios individuales de tarjetas y préstamos."""
+    """
+    Genera un archivo .ics con:
+    - Cortes y límites de pago MENSUALES (RRULE:FREQ=MONTHLY) de cada tarjeta.
+    - Fechas de recordatorio de préstamos pendientes (si tienen fecha).
+    """
+    hoy = hoy_local()
     lineas = [
         "BEGIN:VCALENDAR",
         "VERSION:2.0",
@@ -1079,21 +1084,36 @@ def generar_archivo_ics_recordatorios(
     ]
     ahora_utc = datetime.utcnow().strftime("%Y%m%dT%H%M%SZ")
 
-    # Tarjetas
-    for t in tarjetas_lista:
-        nombre_t = str(t.get("nombre", "Tarjeta")).strip()
+    def _proxima_fecha_mes(anio_base: int, mes_base: int, dia_cfg: int) -> date:
+        dia_safe = max(1, min(31, int(dia_cfg)))
+        try:
+            f = date(anio_base, mes_base, dia_safe)
+        except ValueError:
+            sig_a, sig_m = sumar_meses(anio_base, mes_base, 1)
+            f = date(sig_a, sig_m, 1) - timedelta(days=1)
+        if f < hoy:
+            sig_a, sig_m = sumar_meses(anio_base, mes_base, 1)
+            try:
+                f = date(sig_a, sig_m, dia_safe)
+            except ValueError:
+                sig_a2, sig_m2 = sumar_meses(sig_a, sig_m, 1)
+                f = date(sig_a2, sig_m2, 1) - timedelta(days=1)
+        return f
+
+    # 1. Tarjetas (recurrentes cada mes)
+    for idx, t in enumerate(tarjetas_lista or []):
+        nombre_t = str(t.get("nombre", f"Tarjeta {idx + 1}")).strip()
         dias_aviso = max(0, int(t.get("dias_aviso", 4)))
+        trigger = f"-P{dias_aviso}D" if dias_aviso > 0 else "PT9H"
+
         for tipo, dia_key in [("Corte", "dia_corte"), ("Límite de Pago", "dia_pago")]:
             dia_cfg = int(t.get(dia_key, 1))
-            try:
-                fecha_ev = date(anio, mes, dia_cfg)
-            except ValueError:
-                sig_anio, sig_mes = sumar_meses(anio, mes, 1)
-                fecha_ev = date(sig_anio, sig_mes, 1) - timedelta(days=1)
-
+            fecha_ev = _proxima_fecha_mes(anio, mes, dia_cfg)
             dt_str = fecha_ev.strftime("%Y%m%d")
             dt_end = (fecha_ev + timedelta(days=1)).strftime("%Y%m%d")
-            uid = f"{nombre_t.replace(' ', '_')}_{tipo.replace(' ', '_')}_{dt_str}@finanzapro"
+            slug_t = normalizar_texto(nombre_t).replace(" ", "_")
+            slug_tipo = normalizar_texto(tipo).replace(" ", "_")
+            uid = f"{slug_t}_{slug_tipo}_{idx}@finanzapro"
 
             lineas.extend([
                 "BEGIN:VEVENT",
@@ -1101,30 +1121,32 @@ def generar_archivo_ics_recordatorios(
                 f"DTSTAMP:{ahora_utc}",
                 f"DTSTART;VALUE=DATE:{dt_str}",
                 f"DTEND;VALUE=DATE:{dt_end}",
+                "RRULE:FREQ=MONTHLY",
                 f"SUMMARY:FinanzaPro — {tipo}: {nombre_t}",
-                f"DESCRIPTION:El día {dia_cfg} es el {tipo.lower()} de tu tarjeta {nombre_t}.",
+                f"DESCRIPTION:El día {dia_cfg} de cada mes es el {tipo.lower()} de tu tarjeta {nombre_t}.",
                 "BEGIN:VALARM",
-                f"TRIGGER:-P{dias_aviso}D",
+                f"TRIGGER:{trigger}",
                 "ACTION:DISPLAY",
-                f"DESCRIPTION:En {dias_aviso} día(s): {tipo} de {nombre_t}",
+                f"DESCRIPTION:Recordatorio {tipo} de {nombre_t}",
                 "END:VALARM",
                 "END:VEVENT",
             ])
 
-    # Préstamos pendientes
-    for pr in prestamos_lista:
+    # 2. Préstamos pendientes
+    for idx, pr in enumerate(prestamos_lista or []):
         pend = max(0.0, float(pr.get("Monto_Total", 0.0)) - float(pr.get("Monto_Pagado", 0.0)))
         if pr.get("Pagado") or pend <= 0.009:
             continue
-        fecha_p_str = pr.get("Fecha", "")
+        fecha_p_str = str(pr.get("Fecha", "")).strip()
         dias_aviso_p = max(0, int(pr.get("Dias_Aviso", 4)))
+        trigger_p = f"-P{dias_aviso_p}D" if dias_aviso_p > 0 else "PT9H"
         if fecha_p_str:
             try:
                 f_p = datetime.strptime(fecha_p_str, "%Y-%m-%d").date()
                 dt_str = f_p.strftime("%Y%m%d")
                 dt_end = (f_p + timedelta(days=1)).strftime("%Y%m%d")
                 pers = str(pr.get("Persona", "Préstamo")).strip()
-                uid = f"prestamo_{pr.get('id', dt_str)}@finanzapro"
+                uid = f"prestamo_{pr.get('id', idx)}@finanzapro"
                 lineas.extend([
                     "BEGIN:VEVENT",
                     f"UID:{uid}",
@@ -1134,9 +1156,9 @@ def generar_archivo_ics_recordatorios(
                     f"SUMMARY:FinanzaPro — Préstamo: {pers} (${pend:,.2f})",
                     f"DESCRIPTION:Vencimiento de préstamo ({pr.get('Tipo', '')}) con {pers}. Pendiente: ${pend:,.2f}.",
                     "BEGIN:VALARM",
-                    f"TRIGGER:-P{dias_aviso_p}D",
+                    f"TRIGGER:{trigger_p}",
                     "ACTION:DISPLAY",
-                    f"DESCRIPTION:En {dias_aviso_p} día(s) vence préstamo con {pers}",
+                    f"DESCRIPTION:Vence préstamo con {pers}",
                     "END:VALARM",
                     "END:VEVENT",
                 ])
@@ -1563,7 +1585,6 @@ st.markdown(
         scroll-behavior: smooth;
     }
 
-    /* Fondo blanco limpio en todo el sistema */
     header[data-testid="stHeader"] {
         background-color: rgba(255, 255, 255, 0.85) !important;
         backdrop-filter: blur(10px) !important;
@@ -1591,7 +1612,6 @@ st.markdown(
         color: #0f172a !important;
     }
 
-    /* Cuadros de título sombreados translúcidos (glass sutil) */
     .fp-glass-header {
         background: rgba(255, 255, 255, 0.78);
         backdrop-filter: blur(12px);
@@ -1617,7 +1637,6 @@ st.markdown(
         margin: 0;
     }
 
-    /* Barra superior de período con cuadro sombreado translúcido */
     div[data-testid="stHorizontalBlock"]:first-of-type {
         background: rgba(255, 255, 255, 0.80);
         backdrop-filter: blur(12px);
@@ -1629,7 +1648,6 @@ st.markdown(
         margin-bottom: 1rem;
     }
 
-    /* Textos y etiquetas generales sobre fondo blanco */
     .stApp label,
     .stApp h1,
     .stApp h2,
@@ -1640,7 +1658,6 @@ st.markdown(
         color: #0f172a !important;
     }
 
-    /* 1. Píldoras oscuras en los KPIs */
     div[data-testid="stMetricDelta"] {
         background-color: #0f172a !important;
         border-radius: 999px !important;
@@ -1657,7 +1674,6 @@ st.markdown(
         fill: #4ade80 !important;
     }
 
-    /* 2. Cajas de alerta / aviso */
     div[data-testid="stAlert"] {
         background-color: #1e1b14 !important;
         border: 1px solid #3f3826 !important;
@@ -1676,7 +1692,6 @@ st.markdown(
         color: #facc15 !important;
     }
 
-    /* 3. Botones primarios y botones de formulario (Preguntar / Limpiar) en azul oscuro con texto blanco */
     .stApp button[kind="primary"],
     div[data-testid="stFormSubmitButton"] button {
         background-color: #0d1c32 !important;
@@ -1707,7 +1722,6 @@ st.markdown(
         box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04) !important;
     }
 
-    /* Inputs y selectores limpios en blanco */
     .stApp input,
     .stApp textarea,
     .stApp div[data-baseweb="select"] > div {
@@ -1717,16 +1731,8 @@ st.markdown(
         border-radius: 8px !important;
     }
 
-    /* Placeholders en gris legible */
     .stApp input::placeholder,
     .stApp textarea::placeholder {
-        color: #64748b !important;
-        opacity: 1 !important;
-        -webkit-text-fill-color: #64748b !important;
-    }
-
-    .stApp input::-webkit-input-placeholder,
-    .stApp textarea::-webkit-input-placeholder {
         color: #64748b !important;
         opacity: 1 !important;
         -webkit-text-fill-color: #64748b !important;
@@ -1738,7 +1744,6 @@ st.markdown(
         box-shadow: 0 0 0 2px rgba(13, 28, 50, 0.1) !important;
     }
 
-    /* Botones secundarios fuera de formularios y descarga (blanco con texto oscuro) */
     .stApp button[kind="secondary"]:not(div[data-testid="stFormSubmitButton"] button),
     .stApp button[kind="secondary"]:not(div[data-testid="stFormSubmitButton"] button) *,
     div[data-testid="stDownloadButton"] button,
@@ -1759,9 +1764,6 @@ st.markdown(
         border-color: #0d1c32 !important;
     }
 
-    /* =========================================================
-       DISEÑO MODERNO DE PESTAÑAS (ESTILO PÍLDORA NÍTIDO)
-       ========================================================= */
     div[data-testid="stTabs"] {
         background: #ffffff !important;
         border: 1px solid #e2e8f0 !important;
@@ -1846,7 +1848,6 @@ st.markdown(
         background-color: #e2e8f0 !important;
     }
 
-    /* Lista con desplazamiento elegante */
     .fp-scroll-list {
         max-height: 210px;
         overflow-y: auto;
@@ -2902,6 +2903,10 @@ with tab_gestion:
 
         if st.session_state["tarjetas"]:
             st.markdown("---")
+            st.caption(
+                "Descarga el archivo `.ics` y ábrelo en tu celular para que **Google Calendar** o **Apple Calendar** "
+                "te notifiquen **todos los meses automáticamente** (sin contraseñas ni permisos)."
+            )
             ics_bytes = generar_archivo_ics_recordatorios(
                 st.session_state["tarjetas"],
                 st.session_state["prestamos"],
@@ -2909,7 +2914,7 @@ with tab_gestion:
                 mes_numero,
             )
             st.download_button(
-                label="Descargar Recordatorios para Google / Apple Calendar (.ics)",
+                label="Descargar Recordatorios Mensuales (.ics) para Google / Apple Calendar",
                 data=ics_bytes,
                 file_name=f"FinanzaPro_recordatorios_{mes_nombre.lower()}_{anio_sel}.ics",
                 mime="text/calendar",
